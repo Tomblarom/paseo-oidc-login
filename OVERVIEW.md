@@ -1,7 +1,8 @@
 # OIDC Login
 
 People sign in to a Paseo host through an OpenID Connect provider such as Authentik or Keycloak,
-with whatever it enforces: passkey, second factor, groups. The stock app is used.
+with whatever it enforces: passkey, second factor, groups. No modified app is needed. Tested with
+the web app; the desktop and phone apps have not been tested yet.
 
 ## How it works
 

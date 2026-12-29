@@ -1,8 +1,11 @@
 # OIDC Login for Paseo
 
 People sign in to your Paseo host through your OpenID Connect provider (Authentik, Keycloak and
-others), with whatever it enforces: passkey, second factor, groups. The stock Paseo app on web,
-desktop and phone works as it is.
+others), with whatever it enforces: passkey, second factor, groups. No modified app is needed: the
+stock Paseo app is used. It has been tested with the web app; the desktop and phone apps have not
+been tested yet.
+
+![The Paseo web app after a sign-in has ended, offering Sign in](assets/app-sign-in.png)
 
 ## How it works
 
@@ -168,7 +171,7 @@ Press **Save**, then **Test** under *Connection test*. All five lines should say
 
 **A new device or app.** Open the sign-in page, sign in, press **Create link**. In Paseo choose
 **Paste invite link** on the welcome screen (or in the message of a host that refuses you), or scan
-the code with the phone app. A link works once and for five minutes, and a newer one replaces it.
+the code with the phone app (not tested yet). A link works once and for five minutes, and a newer one replaces it.
 
 **When the sign-in ends.** Press **Sign in** in the app, sign in, check that the page names your
 device, press **Renew sign-in**, then **Retry** in the app. **Renew only if you just pressed Sign in

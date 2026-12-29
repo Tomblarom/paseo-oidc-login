@@ -168,7 +168,9 @@ Only the owner's settings screen needs it; **Don't allow** does not affect signi
 - **Taken out of the group at the provider:** their devices are removed at their next sign-in
   attempt. Until then they keep access, at most until their sign-in ends.
 - **Right now:** press **Sign out** next to their devices in the settings, and remove them from the
-  group so they cannot enroll again.
+  group so they cannot enroll again. Signing out also cancels their unused link, their open
+  confirmation page and any sign-in they started before. Removing a device with `paseo access revoke
+  cred_…` does not.
 - `paseo access revoke acc_…` removes the whole account and **blocks that person for good**; the
   plugin does not bring a removed account back.
 

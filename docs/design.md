@@ -45,6 +45,7 @@ The cost: two links of one person cannot be open at once.
 | Taken out of every group: all devices go at the next sign-in attempt | Nothing tells the plugin earlier without stored refresh tokens, which v0.1 does not keep |
 | Every start closes the connections of all accounts the plugin made: at once, and again when its hooks are live | While a plugin is stopped or replaced, Paseo admits devices without an end and judges only new connections. Hooks go live after the entry has returned and nothing announces it, so the plugin asks for an invitation no host can make and waits to be asked about it (`whenLive`) |
 | A shorter lifetime applies at once, a longer one to later sign-ins only | Never extend what was already granted. Paseo keeps the end an open connection was admitted with, so shortening closes the connections and the apps reconnect |
+| A sign-out or removal is remembered per person for an hour, on disk | An unused link, an open confirmation page or a sign-in under way must not restore what was just taken away, also after a reload |
 | One renewal ticket per device, 24 hours | Retries of an expired device must not pile up, and the button must keep working for a while |
 | The ticket is in the address | The app's button can only open an address. It grants nothing without signing in as the device's own account |
 | The plugin's refusal message has one language, set by the owner | The admission hook is not told the app's language. The sign-in pages follow the browser |

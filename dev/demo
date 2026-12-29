@@ -66,6 +66,7 @@ if [[ $mode == --probes ]]; then
   run authentik probes/apps.mjs apps
   export OIDC_DEV_MOCK=1
   run keycloak probes/lifecycle.mjs lifecycle
+  run keycloak probes/changes.mjs changes
   unset OIDC_DEV_MOCK
 fi
 

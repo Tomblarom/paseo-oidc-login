@@ -1,9 +1,13 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
+import type { Identity } from "./adapter";
 import type { State, StateStore } from "./state";
 
 export const TICKET_TTL_MS = 24 * 60 * 60 * 1000;
 /** A ticket close to its end is replaced, so the button in the app never leads nowhere at once. */
 const TICKET_REUSE_MS = 60 * 60 * 1000;
+
+export const personKey = ({ provider, subject }: Identity) =>
+  createHash("sha256").update(`${provider}\n${subject}`).digest("base64url");
 
 export type Verdict = { valid: true; expiresAt: number } | { valid: false };
 

@@ -130,4 +130,5 @@ export const person = (subject: string, at: number, issuer = "issuer"): SignIn =
   label: subject,
   permissions: ["workspace.read"],
   authAt: at,
+  startedAt: at,
 });

@@ -5,8 +5,8 @@ import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { promisify } from "node:util";
 import { openBrowser } from "../browser/browser.mjs";
-import { obtainLink } from "../browser/signin.mjs";
-import { configure, devDir, env, paseo } from "../client.mjs";
+import { obtainLink, signIn } from "../browser/signin.mjs";
+import { configure, devDir, env, paseo, rpc } from "../client.mjs";
 import { closedWithin, expectations, hello, inviteOf, newDevice, short, sleep } from "./client.mjs";
 
 const { expect, note, report } = expectations();
@@ -14,11 +14,11 @@ const PASSWORD = "fixture-password";
 const stateDir = env("STATE_DIR");
 
 const { browser, profile } = await openBrowser();
-const enroll = async (user) => {
+const enroll = async (user, label = `${user}-device`) => {
   const own = await profile();
   const link = await obtainLink(await own.newPage(), user);
   await own.close();
-  const device = { ...newDevice(), label: `${user}-device` };
+  const device = { ...newDevice(), label };
   const result = await hello({ device, invite: inviteOf(link) });
   if (result.outcome !== "admitted") throw new Error(`${user} was not let in: ${short(result)}`);
   return device;
@@ -82,6 +82,26 @@ execFileSync("git", ["-C", `${stateDir}/plugin-src`, "-c", "user.name=fixture", 
 await knocking("plugin update", "plugin", "update", "oidc-login", "--yes");
 expect("agent after the reloads", agentStatus(), "running");
 owner.socket.close();
+
+// Signing somebody out leaves them nothing to enroll another device with.
+const phone = await enroll("alice", "alice-signed-out");
+const spare = await profile();
+const invite = inviteOf(await obtainLink(await spare.newPage(), "alice"));
+const unconfirmed = await profile();
+const page = await unconfirmed.newPage();
+await signIn(page, "alice");
+const listed = (await rpc("oidc.devices")).devices.find((entry) => entry.deviceLabel === "alice-signed-out");
+expect("signed out", (await rpc("oidc.sign-out", { credentialId: listed.credentialId })).signedOut, true);
+paseo("plugin", "reload", "oidc-login");
+await sleep(3000);
+expect("the signed-out device", short(await hello({ device: phone })), /refused/);
+expect("their unused link, after a reload", short(await hello({ invite })), /refused/);
+await page.getByRole("button", { name: "Create link" }).click();
+await page.locator("h1", { hasText: "Please start again" }).waitFor({ timeout: 30000 });
+expect("their open confirmation page, after a reload", await page.locator("h1").innerText(), "Please start again");
+expect("a new sign-in afterwards", short(await hello({ device: await enroll("alice", "alice-again") })), "in");
+await spare.close();
+await unconfirmed.close();
 
 paseo("daemon", "set-password", "--remove");
 await configure({});

@@ -346,3 +346,35 @@ test("the connection test tells a good client secret from a bad one", async () =
   assert.equal(await check(CLIENT.clientSecret), true);
   assert.equal(await check("wrong"), false);
 });
+
+test("a sign-out ends the unused link, the open confirmation and the sign-in under way", async () => {
+  const f = await setup();
+  const device = await f.enroll("laptop");
+  const spare = await f.signIn();
+  const link = await f.confirm(spare.user, spare.token!);
+  const invite = /invite=([A-Za-z0-9_-]+)/.exec(link.body)![1]!;
+  const open = await f.signIn();
+  const user = browser();
+  const callback = await f.toCallback(user);
+
+  f.clock.time += 1000;
+  await f.service.signOut(device.credentialId);
+  assert.equal(f.fake.redeem(invite, "phone"), null, "the unused link");
+  assert.equal((await f.confirm(open.user, open.token!)).status, 400, "the open confirmation");
+  assert.equal((await user.send(callback)).status, 400, "the sign-in under way");
+  assert.equal(f.fake.invitations.size, 0);
+
+  // Somebody still in the group may sign in anew.
+  f.clock.time += 1;
+  await f.enroll("new-laptop");
+});
+
+test("a removal ends a confirmation left open, also before the first device", async () => {
+  const f = await setup();
+  const open = await f.signIn();
+  f.mock.user = { ...f.mock.user, groups: [] };
+  f.clock.time += 1000;
+  assert.equal((await f.signIn()).page.status, 403);
+  assert.equal((await f.confirm(open.user, open.token!)).status, 400);
+  f.nothingHappened();
+});

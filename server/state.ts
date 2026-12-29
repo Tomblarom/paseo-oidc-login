@@ -35,14 +35,25 @@ const stateSchema = z.object({
   tickets: z.record(id, z.object({ credentialId: id, accountId: id, until: z.number() })),
   /** Spent one-time values, until they would have expired anyway. */
   used: z.record(id, z.number()),
+  /** Person to when they were last signed out or removed. Sign-ins started before that end there. */
+  closed: z.record(id, z.number()).default({}),
 });
 export type State = z.infer<typeof stateSchema>;
 
-export const LIMITS = { signIns: 5000, pending: 500, tickets: 5000, used: 5000 };
+export const LIMITS = { signIns: 5000, pending: 500, tickets: 5000, used: 5000, closed: 5000 };
+/** Longer than a sign-in in the browser can stay open. */
+export const KEEP_CLOSED_MS = 60 * 60 * 1000;
 /** An expired sign-in is forgotten after this; an unknown device has to sign in just the same. */
 export const KEEP_EXPIRED_MS = 30 * 24 * 60 * 60 * 1000;
 
-const empty = (): State => ({ version: 1, signIns: {}, pending: {}, tickets: {}, used: {} });
+const empty = (): State => ({
+  version: 1,
+  signIns: {},
+  pending: {},
+  tickets: {},
+  used: {},
+  closed: {},
+});
 
 function trim<T>(entries: Record<string, T>, limit: number, age: (value: T) => number): void {
   const keys = Object.keys(entries);
@@ -63,10 +74,14 @@ export function prune(state: State, now: number): void {
   for (const [key, until] of Object.entries(state.used)) {
     if (until <= now) delete state.used[key];
   }
+  for (const [key, at] of Object.entries(state.closed)) {
+    if (at + KEEP_CLOSED_MS <= now) delete state.closed[key];
+  }
   trim(state.signIns, LIMITS.signIns, (value) => value.expiresAt);
   trim(state.pending, LIMITS.pending, (value) => value.until);
   trim(state.tickets, LIMITS.tickets, (value) => value.until);
   trim(state.used, LIMITS.used, (value) => value);
+  trim(state.closed, LIMITS.closed, (value) => value);
 }
 
 /** Writes a file only the daemon's user can read, and replaces the old one in one step. */

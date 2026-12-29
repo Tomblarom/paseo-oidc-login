@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { AccountRemovedError } from "../server/adapter";
+import { createSignInService, SignedOutError } from "../server/service";
+import { openState } from "../server/state";
 import { fixture, person } from "./helpers";
 
 const HOUR = 60 * 60 * 1000;
@@ -161,7 +163,10 @@ test("renewal is only for the account the device belongs to", async () => {
   assert.equal(await f.service.renew(person("alice", f.clock.time), device), "renewed");
   assert.equal((await f.service.gate.admit(device)).allow, true);
   assert.equal(Object.keys(f.state.value.tickets).length, 0);
+  const before = person("alice", f.clock.time);
   await f.service.signOut(device.credentialId);
+  assert.equal(await f.service.renew(before, device), "signed_out");
+  f.clock.time += 1;
   assert.equal(await f.service.renew(person("alice", f.clock.time), device), "device_gone");
 });
 
@@ -218,4 +223,23 @@ test("at start, connections are closed at once and again when the hook is live",
   live(true);
   await started;
   assert.deepEqual(f.fake.events, [`ended ${alice.accountId}`, `ended ${alice.accountId}`]);
+});
+
+test("a sign-out ends what was started before it, also after a reload", async () => {
+  const f = fixture();
+  const device = await enroll(f, "alice", "laptop");
+  const before = person("alice", f.clock.time);
+  const spare = await f.service.enroll(before);
+  f.clock.time += 1000;
+  await f.service.signOut(device.credentialId);
+  assert.equal(f.fake.redeem(spare.token, "phone"), null, "the unused link is gone");
+  assert.deepEqual(f.state.value.pending, {});
+
+  // What the plugin is after a reload: new objects over the same files.
+  const state = openState(f.directory, f.log, f.now);
+  const reloaded = createSignInService({ host: f.host, state, config: () => f.settings.value, log: f.log, now: f.now });
+  await assert.rejects(reloaded.enroll(before), SignedOutError);
+  assert.equal(f.fake.invitations.size, 0);
+  f.clock.time += 1;
+  await reloaded.enroll(person("alice", f.clock.time));
 });

@@ -24,6 +24,7 @@ never touched, and the test browser blocks port 6767.
 | `probes/attacks.mjs` | Replayed, stolen and forged requests; secrets in logs |
 | `probes/devices.mjs` | Several devices at once, rate limit, forged forwarding headers |
 | `probes/lifecycle.mjs` | Plugin disabled, reloaded or broken, restarts, provider down, group removed, damaged state |
+| `probes/changes.mjs` | What must not survive a reload, an update, a sign-out or a change of the settings |
 | `probes/apps.mjs` | The Paseo CLI redeeming the link |
 | `mock-provider.mjs` | A provider that misbehaves on request; used by `npm test` |
 

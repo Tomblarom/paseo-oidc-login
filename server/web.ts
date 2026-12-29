@@ -28,7 +28,7 @@ import {
 } from "./pages";
 import { createRateLimit, type RateLimits } from "./ratelimit";
 import { seal, unseal } from "./seal";
-import { AccountRemovedError, type SignInService } from "./service";
+import { AccountRemovedError, SignedOutError, type SignInService } from "./service";
 import type { StateStore } from "./state";
 import { pageLanguage, texts, type Texts } from "./texts";
 
@@ -49,6 +49,7 @@ interface Confirmation {
   label: string;
   groups: string[];
   authAt: number;
+  startedAt: number;
   renew?: { credentialId: string; accountId: string };
 }
 
@@ -227,6 +228,7 @@ export function createWebHandler(options: WebOptions) {
       spend(key, FLOW_TTL_S);
       setCookie(request, name, "", 0);
       const identity = { provider: providerName(settings.issuer), subject: person.subject };
+      if (service.closedSince(identity, flow.startedAt)) return again(request);
       const granted = permissionsFor(person.groups, config().groups);
       if (!granted) {
         await service.remove(identity);
@@ -260,6 +262,7 @@ export function createWebHandler(options: WebOptions) {
         label: person.label,
         groups: granted.matched,
         authAt: person.authAt,
+        startedAt: flow.startedAt,
         ...(flow.renew ? { renew: flow.renew } : {}),
       };
       setCookie(request, cookieName(request, "confirm"), confirmation.id, CONFIRM_TTL_S);
@@ -304,6 +307,7 @@ export function createWebHandler(options: WebOptions) {
     setCookie(request, name, "", 0);
     const current = config();
     const identity = { provider: confirmation.provider, subject: confirmation.subject };
+    if (service.closedSince(identity, confirmation.startedAt)) return again(request);
     // The mapping is judged again: it may have changed since the callback.
     const granted = permissionsFor(confirmation.groups, current.groups);
     if (!granted) {
@@ -315,6 +319,7 @@ export function createWebHandler(options: WebOptions) {
       label: confirmation.label,
       permissions: granted.permissions,
       authAt: confirmation.authAt,
+      startedAt: confirmation.startedAt,
     };
     try {
       if (confirmation.renew) {
@@ -322,6 +327,7 @@ export function createWebHandler(options: WebOptions) {
         if (result === "renewed") {
           return note(request, 200, request.text.renewedTitle, request.text.renewedText);
         }
+        if (result === "signed_out") return again(request);
         if (result === "other_account") {
           return note(request, 403, request.text.otherTitle, request.text.otherText);
         }
@@ -341,6 +347,7 @@ export function createWebHandler(options: WebOptions) {
         paragraph(request.text.linkOnce, "muted"),
       ]);
     } catch (error) {
+      if (error instanceof SignedOutError) return again(request);
       if (error instanceof AccountRemovedError) {
         return note(request, 403, request.text.removedTitle, request.text.removedText);
       }

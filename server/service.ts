@@ -3,8 +3,16 @@ import type { Device } from "../shared/contracts";
 import type { Config, Permission } from "../shared/settings";
 import { AccountRemovedError, type Gate, type Host, type HostDevice, type Identity } from "./adapter";
 import { publicAddress } from "./config";
-import { dropAccount, dropDevice, dropTickets, judge, redeemer, ticketFor } from "./signins";
-import type { StateStore } from "./state";
+import {
+  dropAccount,
+  dropDevice,
+  dropTickets,
+  judge,
+  personKey,
+  redeemer,
+  ticketFor,
+} from "./signins";
+import type { State, StateStore } from "./state";
 import { texts } from "./texts";
 
 export const INVITATION_TTL_MS = 5 * 60 * 1000;
@@ -16,9 +24,14 @@ export interface SignIn {
   label: string;
   permissions: Permission[];
   authAt: number;
+  /** When the sign-in this comes from was started in the browser. */
+  startedAt: number;
 }
 
-export type Renewal = "renewed" | "other_account" | "device_gone";
+export type Renewal = "renewed" | "other_account" | "device_gone" | "signed_out";
+
+/** The person was signed out or removed after this sign-in began. */
+export class SignedOutError extends Error {}
 
 export interface ServiceOptions {
   host: Host;
@@ -47,6 +60,16 @@ export function createSignInService({ host, state, config, log, now = Date.now }
     });
     return next;
   }
+
+  /**
+   * Whether the person was signed out or removed since `startedAt`. A link, a confirmation page or a
+   * sign-in under way must not bring back what was just taken away.
+   */
+  const closedSince = (identity: Identity, startedAt: number) =>
+    (state.value.closed[personKey(identity)] ?? -Infinity) >= startedAt;
+  const close = (draft: State, identity: Identity) => {
+    draft.closed[personKey(identity)] = now();
+  };
 
   const lifetimeMs = () => config().lifetimeHours * 60 * 60 * 1000;
   const find = async (identity: Identity) =>
@@ -158,6 +181,7 @@ export function createSignInService({ host, state, config, log, now = Date.now }
   return {
     gate,
     reconnect,
+    closedSince,
 
     /**
      * While the plugin was stopped or being replaced, Paseo let every enrolled device in, without an
@@ -173,6 +197,7 @@ export function createSignInService({ host, state, config, log, now = Date.now }
     /** A link for a new device. It replaces any unused link of the same person. */
     enroll(signIn: SignIn): Promise<{ token: string }> {
       return exclusive(signIn.identity, async () => {
+        if (closedSince(signIn.identity, signIn.startedAt)) throw new SignedOutError();
         const accountId = await host.upsertPerson(
           signIn.identity,
           signIn.label,
@@ -223,6 +248,7 @@ export function createSignInService({ host, state, config, log, now = Date.now }
       target: { credentialId: string; accountId: string },
     ): Promise<Renewal> {
       return exclusive(signIn.identity, async () => {
+        if (closedSince(signIn.identity, signIn.startedAt)) return "signed_out";
         const accounts = await host.accounts();
         const account = accounts.find((entry) => entry.id === target.accountId);
         if (!account?.devices.some((device) => device.id === target.credentialId)) {
@@ -245,6 +271,8 @@ export function createSignInService({ host, state, config, log, now = Date.now }
     /** The provider no longer grants this person anything: their devices go. Agents keep running. */
     remove(identity: Identity): Promise<boolean> {
       return exclusive(identity, async () => {
+        // Also without an account: a confirmation page may still be open from before.
+        state.update((draft) => close(draft, identity));
         const known = await find(identity);
         if (!known) return false;
         await host.revokeInvitations(known.id);
@@ -281,15 +309,28 @@ export function createSignInService({ host, state, config, log, now = Date.now }
       );
     },
 
-    /** Removes one enrolled device. `through` carries the permissions of the person asking. */
+    /**
+     * Removes one enrolled device, and whatever its person could still use to enroll another one
+     * without signing in anew. `through` carries the permissions of the person asking.
+     */
     async signOut(credentialId: string, through: Host = host): Promise<boolean> {
-      const accounts = await through.accounts();
-      if (!accounts.some((account) => account.devices.some((d) => d.id === credentialId))) {
-        return false;
-      }
-      const revoked = await through.revokeDevice(credentialId);
-      state.update((draft) => dropDevice(draft, credentialId));
-      return revoked;
+      const account = (await through.accounts()).find((entry) =>
+        entry.devices.some((device) => device.id === credentialId),
+      );
+      if (!account) return false;
+      return exclusive(account.identity, async () => {
+        state.update((draft) => {
+          close(draft, account.identity);
+          for (const [id, pending] of Object.entries(draft.pending)) {
+            if (pending.accountId === account.id) delete draft.pending[id];
+          }
+        });
+        await through.revokeInvitations(account.id);
+        await bound(account.id);
+        const revoked = await through.revokeDevice(credentialId);
+        state.update((draft) => dropDevice(draft, credentialId));
+        return revoked;
+      });
     },
   };
 }

@@ -8,6 +8,8 @@
 - Every start of the plugin reconnects enrolled devices, so none stays in from the time it was off.
 - Signing somebody out also ends their unused link and whatever sign-in they had begun.
 - Changes to the group mapping, claim name or issuer apply at once, without deleting devices.
+- When Paseo or the disk fails in the middle of a change, the account is refused rather than left
+  with more rights than the settings give, and one account does not keep the others connected.
 - A subject that Paseo would alter is refused, so two people cannot end up on one account.
 - Sign-in pages: cookies a neighbouring host name cannot set, the request limit applies before
   anything else, and one confirmation works once.

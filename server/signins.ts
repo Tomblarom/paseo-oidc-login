@@ -101,6 +101,13 @@ export function dropTickets(state: State, credentialId: string): void {
   }
 }
 
+/** Forgets the unused links of an account, so that none can be redeemed. */
+export function dropPending(state: State, accountId: string): void {
+  for (const [id, pending] of Object.entries(state.pending)) {
+    if (pending.accountId === accountId) delete state.pending[id];
+  }
+}
+
 export function dropDevice(state: State, credentialId: string): void {
   delete state.signIns[credentialId];
   dropTickets(state, credentialId);

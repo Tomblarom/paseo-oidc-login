@@ -50,6 +50,11 @@ The cost: two links of one person cannot be open at once.
 | Unreadable settings refuse every sign-in and change no account | Without them nothing says what is due |
 | Taken out of every group: all devices go at the next sign-in attempt | Nothing tells the plugin earlier without stored refresh tokens, which v0.1 does not keep |
 | Every start closes the connections of all accounts the plugin made: at once, and again when its hooks are live | While a plugin is stopped or replaced, Paseo admits devices without an end and judges only new connections. Hooks go live after the entry has returned and nothing announces it, so the plugin asks for an invitation no host can make and waits to be asked about it (`whenLive`) |
+| Before other rights are sent to Paseo, the state records none | Paseo may take them and the answer or the state file then fail. The record would still show the old rights, and too high ones would never be corrected. `[]` means not known: refused until a later start, settings change or sign-in writes them. If it cannot be recorded, nothing is sent |
+| A failure for one account does not stop the others | Closing and listing are tried again a few times, and the second round at start always runs |
+| Signing out removes the device first, then the unused links | Nothing that fails afterwards may leave the device signed in |
+| A sign-out dated in the future does not count | It is left over from before the clock was set back, and would block new sign-ins until then |
+| Closing connections costs push registrations, and this is accepted | `sessions.evict` for an account also makes Paseo forget its phones until the app connects again (read from the 0.23.0 code, not tested). Without closing, open connections would keep their old rights |
 | A shorter lifetime applies at once, a longer one to later sign-ins only | Never extend what was already granted. Paseo keeps the end an open connection was admitted with, so shortening closes the connections and the apps reconnect |
 | A sign-out or removal is remembered per person for an hour, on disk | An unused link, an open confirmation page or a sign-in under way must not restore what was just taken away, also after a reload |
 | One renewal ticket per device, 24 hours | Retries of an expired device must not pile up, and the button must keep working for a while |

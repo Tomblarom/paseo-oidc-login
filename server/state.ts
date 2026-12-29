@@ -25,7 +25,7 @@ const grant = z.object({
   claim: z.string().max(100),
   /** Only the groups that were mapped then. */
   groups: z.array(z.string().max(256)).max(50),
-  /** As last written to the account. */
+  /** As last written to the account; empty while a write is not known to have succeeded. */
   permissions: z.array(z.string().max(64)).max(32),
 });
 export type Grant = z.infer<typeof grant>;
@@ -98,7 +98,8 @@ export function prune(state: State, now: number): void {
     if (until <= now) delete state.used[key];
   }
   for (const [key, at] of Object.entries(state.closed)) {
-    if (at + KEEP_CLOSED_MS <= now) delete state.closed[key];
+    // One in the future is left over from before the clock was set back.
+    if (at + KEEP_CLOSED_MS <= now || at > now) delete state.closed[key];
   }
   trim(state.signIns, LIMITS.signIns, (value) => value.expiresAt);
   trim(state.pending, LIMITS.pending, (value) => value.until);

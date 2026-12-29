@@ -25,6 +25,14 @@ export function fakeHost(now: () => number) {
     protected: true,
     /** Accounts whose update fails, by subject. */
     broken: new Set<string>(),
+    /** Run after an update took effect; throwing is an answer that got lost. */
+    updated: (() => {}) as () => void | Promise<void>,
+    /** How often listing the accounts still fails. */
+    unlisted: 0,
+    /** How often closing an account's connections still fails. */
+    stuck: new Map<string, number>(),
+    /** Unused invitations cannot be cancelled. */
+    uncancellable: false,
     events,
     accountsById: accounts,
     invitations,
@@ -61,8 +69,13 @@ export function fakeHost(now: () => number) {
     a.provider === b.provider && a.subject.trim() === b.subject.trim();
   const host: Host = {
     isProtected: async () => fake.protected,
-    accounts: async () =>
-      structuredClone([...accounts.values()].filter((account) => !account.removed)),
+    async accounts() {
+      if (fake.unlisted > 0) {
+        fake.unlisted--;
+        throw new Error("the host could not list");
+      }
+      return structuredClone([...accounts.values()].filter((account) => !account.removed));
+    },
     async upsertPerson(identity, label, permissions) {
       let account = [...accounts.values()].find((entry) => same(entry.identity, identity));
       if (account?.removed) throw new AccountRemovedError("removed");
@@ -72,6 +85,7 @@ export function fakeHost(now: () => number) {
         accounts.set(account.id, account);
       }
       Object.assign(account, { label, permissions });
+      await fake.updated();
       return account.id;
     },
     async issueInvitation(accountId) {
@@ -81,6 +95,7 @@ export function fakeHost(now: () => number) {
       return { id, token };
     },
     async revokeInvitations(accountId) {
+      if (fake.uncancellable) throw new Error("the host could not cancel");
       for (const [id, value] of invitations) {
         if (value.accountId === accountId) invitations.delete(id);
       }
@@ -100,6 +115,11 @@ export function fakeHost(now: () => number) {
       return false;
     },
     async endSessions(accountId) {
+      const left = fake.stuck.get(accountId) ?? 0;
+      if (left > 0) {
+        fake.stuck.set(accountId, left - 1);
+        throw new Error("the host could not save");
+      }
       events.push(`ended ${accountId}`);
     },
   };
@@ -127,7 +147,9 @@ export function fixture(start = Date.UTC(2030, 0, 1)) {
   const { fake, host } = fakeHost(now);
   const settings = { value: testConfig() };
   const state = openState(directory, log, now);
-  const service = createSignInService({ host, state, config: () => settings.value, log, now });
+  const config = () => settings.value;
+  const retryDelaysMs = [0, 0];
+  const service = createSignInService({ host, state, config, log, now, retryDelaysMs });
   return { clock, now, directory, logs, log, fake, host, settings, state, service };
 }
 

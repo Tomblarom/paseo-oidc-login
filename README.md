@@ -156,7 +156,9 @@ Only members of a listed group get in. **Everything (owner)** lets members admin
 in: their rights are recomputed and their apps reconnect. Somebody left without a listed group, or
 who signed in at another issuer or under another claim name, is refused and has to sign in again.
 No device is deleted because of a settings change, so correcting a mistake restores access. Adding
-a mapping for a group that nobody was recorded in reaches people at their next sign-in. If you move
+a mapping for a group that nobody was recorded in reaches people at their next sign-in. If Paseo
+fails to take the new rights of an account, its devices are refused until a later start, settings
+change or sign-in succeeds. If you move
 to another provider for good, sign out the old devices: people get new accounts there.
 
 Press **Save**, then **Test** under *Connection test*. All five lines should say OK. Send people the
@@ -252,6 +254,11 @@ paseo plugin update oidc-login --ref v0.1.0
 **Updating, reloading or restarting the plugin reconnects everybody with an enrolled device.**
 While it is being replaced, Paseo lets every device in, so the plugin closes their connections as
 soon as it is back. Apps reconnect by themselves; agents keep running.
+
+When Paseo closes an account's connections this way, it also forgets the account's push
+registrations. After a start of the plugin, or a change that reconnects somebody, their phone may
+get no notifications until the app has connected again. This is read from the 0.23.0 code, not
+tested.
 
 Settings, sign-ins and the list of devices survive updates and restarts. The plugin keeps them in
 `<PASEO_HOME>/plugin-data/oidc-login`; if that is lost or damaged, people sign in again.

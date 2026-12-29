@@ -13,6 +13,7 @@ import { publicAddress } from "./config";
 import {
   dropAccount,
   dropDevice,
+  dropPending,
   dropTickets,
   entitled,
   grantOf,
@@ -25,7 +26,7 @@ import {
   type Rules,
 } from "./signins";
 import { providerName } from "./oidc";
-import type { State, StateStore } from "./state";
+import type { Grant, State, StateStore } from "./state";
 import { texts } from "./texts";
 
 export const INVITATION_TTL_MS = 5 * 60 * 1000;
@@ -33,6 +34,8 @@ export const INVITATION_TTL_MS = 5 * 60 * 1000;
 const BINDING_WAIT_MS = 5000;
 /** Paseo wants an account to have at least one permission. */
 const LEAST: Permission[] = ["daemon.read"];
+/** Pauses before the host is asked again for something that failed. */
+const RETRY_DELAYS_MS = [1000, 5000, 15_000];
 
 export interface SignIn {
   identity: Identity;
@@ -57,13 +60,21 @@ export interface ServiceOptions {
   config: () => Config;
   log: (message: string) => void;
   now?: () => number;
+  /** Only tests shorten these. */
+  retryDelaysMs?: readonly number[];
 }
 
-export function createSignInService({ host, state, config, log, now = Date.now }: ServiceOptions) {
+export function createSignInService(options: ServiceOptions) {
+  const { host, state, config, log, now = Date.now, retryDelaysMs = RETRY_DELAYS_MS } = options;
   /** One change at a time per person, so two sign-ins cannot mix their links. */
   const locks = new Map<string, Promise<unknown>>();
   /** Redemptions being matched to a device, per account. */
   const bindings = new Map<string, Promise<void>>();
+  /** Rights being written, per account. */
+  const writing = new Map<string, Promise<void>>();
+
+  const failed = (what: string) => (error: Error) => void log(`${what} failed: ${error.name}`);
+  const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
   function exclusive<T>(identity: Identity, work: () => Promise<T>): Promise<T> {
     const key = `${identity.provider}\n${identity.subject}`;
@@ -83,8 +94,11 @@ export function createSignInService({ host, state, config, log, now = Date.now }
    * Whether the person was signed out or removed since `startedAt`. A link, a confirmation page or a
    * sign-in under way must not bring back what was just taken away.
    */
-  const closedSince = (identity: Identity, startedAt: number) =>
-    (state.value.closed[personKey(identity)] ?? -Infinity) >= startedAt;
+  const closedSince = (identity: Identity, startedAt: number) => {
+    const closed = state.value.closed[personKey(identity)];
+    // One in the future was written before the clock was set back, and says nothing about now.
+    return closed !== undefined && closed >= startedAt && closed <= now();
+  };
   const close = (draft: State, identity: Identity) => {
     draft.closed[personKey(identity)] = now();
   };
@@ -123,6 +137,65 @@ export function createSignInService({ host, state, config, log, now = Date.now }
   });
 
   /**
+   * Gives an account the rights of a grant and records it. Paseo may take them, and then its answer
+   * or writing the state may fail. So before other rights than the recorded ones are sent, the state
+   * records `[]`: not known, which refuses until a later write succeeds. If that cannot be recorded,
+   * nothing is sent.
+   */
+  function write(
+    identity: Identity,
+    label: string,
+    grant: Grant & { permissions: Permission[] },
+    accountId: string | undefined,
+  ): Promise<string> {
+    const work = (async () => {
+      const recorded = accountId ? grantOf(state.value, accountId) : null;
+      if (recorded) {
+        const kept = samePermissions(recorded.permissions, grant.permissions);
+        const permissions = kept ? grant.permissions : [];
+        state.update((draft) => setGrant(draft, accountId!, { ...grant, permissions }));
+      }
+      const id = await host.upsertPerson(identity, label, grant.permissions);
+      state.update((draft) => setGrant(draft, id, grant));
+      return id;
+    })();
+    if (accountId) {
+      const done = () => void writing.delete(accountId);
+      writing.set(accountId, work.then(done, done));
+    }
+    return work;
+  }
+
+  /** Asks again, a few times, for what the host could not do. */
+  async function retried<T>(work: () => Promise<T>): Promise<T> {
+    for (const delay of retryDelaysMs) {
+      try {
+        return await work();
+      } catch {
+        await pause(delay);
+      }
+    }
+    return work();
+  }
+
+  /** Closes the connections of each account. One that fails keeps nobody else's open. */
+  async function endAll(accountIds: readonly string[]): Promise<void> {
+    let left = accountIds;
+    for (const delay of [...retryDelaysMs, null]) {
+      const still: string[] = [];
+      for (const accountId of left) {
+        await host.endSessions(accountId).catch((error) => {
+          still.push(accountId);
+          failed("Closing the connections of an account")(error);
+        });
+      }
+      if (!still.length || delay === null) return;
+      await pause(delay);
+      left = still;
+    }
+  }
+
+  /**
    * Gives an account what the settings allow its person now. `true` when its open connections have to
    * be judged again. Nothing is deleted: correcting the settings restores what they were.
    */
@@ -134,8 +207,7 @@ export function createSignInService({ host, state, config, log, now = Date.now }
     const permissions = due ?? LEAST;
     if (!samePermissions(permissions, grant.permissions)) {
       // Until this is written, the account does not carry what is due, so its devices are refused.
-      await host.upsertPerson(account.identity, account.label, permissions);
-      state.update((draft) => setGrant(draft, account.id, { ...grant, permissions }));
+      await write(account.identity, account.label, { ...grant, permissions }, account.id);
       return true;
     }
     return !due;
@@ -146,23 +218,27 @@ export function createSignInService({ host, state, config, log, now = Date.now }
 
   /** Applies the settings to every account. With `close`, ends what has to be judged again. */
   function apply(close = true): Promise<void> {
+    const unclosed: string[] = [];
     const run = async () => {
-      for (const account of await host.accounts()) {
+      for (const account of await retried(() => host.accounts())) {
         const changed = await exclusive(account.identity, () => settle(account)).catch((error) => {
-          log(`Applying the settings to an account failed: ${(error as Error).name}`);
+          failed("Applying the settings to an account")(error);
           return true;
         });
-        if (changed && close) await host.endSessions(account.id);
+        if (changed && close) {
+          await host.endSessions(account.id).catch(() => void unclosed.push(account.id));
+        }
       }
     };
     const next: Promise<void> = (settling ?? Promise.resolve())
       .then(run)
-      .catch((error) => log(`Applying the settings failed: ${(error as Error).name}`))
+      .catch(failed("Applying the settings"))
       .finally(() => {
         if (settling === next) settling = undefined;
       });
     settling = next;
-    return next;
+    // Tried again outside `settling`, so that no connection waits for it.
+    return next.then(() => endAll(unclosed));
   }
 
   async function match(invitationId: string): Promise<void> {
@@ -171,14 +247,15 @@ export function createSignInService({ host, state, config, log, now = Date.now }
     const account = (await host.accounts()).find((entry) => entry.id === pending.accountId);
     const device = redeemer(pending, account?.devices ?? []);
     state.update((draft) => {
+      // The newest grant of the account, not the one read before the wait.
+      const grant = grantOf(draft, pending.accountId) ?? pending.grant;
       delete draft.pending[invitationId];
       if (!device) return;
       draft.signIns[device] = {
         accountId: pending.accountId,
         authAt: pending.authAt,
         expiresAt: pending.expiresAt,
-        // Read again: a later sign-in may have changed it meanwhile.
-        grant: state.value.pending[invitationId]?.grant ?? pending.grant,
+        grant,
       };
       dropTickets(draft, device);
     });
@@ -192,6 +269,7 @@ export function createSignInService({ host, state, config, log, now = Date.now }
       try {
         await awaited(settling);
         await bound(device.accountId);
+        await awaited(writing.get(device.accountId));
         const verdict = judge(state.value, device, now(), lifetimeMs(), rules());
         if (verdict.valid) return { allow: true, expiresAt: verdict.expiresAt };
         const address = publicAddress(current.publicUrl);
@@ -252,7 +330,8 @@ export function createSignInService({ host, state, config, log, now = Date.now }
    * The host's own list counts, not the sign-ins: a device may have none.
    */
   async function reconnect(): Promise<void> {
-    for (const account of await host.accounts()) await host.endSessions(account.id);
+    const accounts = await retried(() => host.accounts()).catch(failed("Listing the accounts"));
+    if (accounts) await endAll(accounts.map((account) => account.id));
   }
 
   return {
@@ -270,7 +349,8 @@ export function createSignInService({ host, state, config, log, now = Date.now }
       // The settings may have changed while the plugin was not running. Unreadable ones change nothing.
       if (settings) await apply(false);
       await reconnect();
-      if (!(await live)) log("Could not confirm that Paseo asks this plugin; closing connections again.");
+      const confirmed = await live.catch(() => false);
+      if (!confirmed) log("Could not confirm that Paseo asks this plugin; closing connections again.");
       await reconnect();
     },
 
@@ -278,20 +358,12 @@ export function createSignInService({ host, state, config, log, now = Date.now }
     enroll(signIn: SignIn): Promise<{ token: string }> {
       return exclusive(signIn.identity, async () => {
         if (closedSince(signIn.identity, signIn.startedAt)) throw new SignedOutError();
-        const accountId = await host.upsertPerson(
-          signIn.identity,
-          signIn.label,
-          signIn.permissions,
-        );
+        const grant = grantFor(signIn);
+        const known = (await find(signIn.identity))?.id;
+        const accountId = await write(signIn.identity, signIn.label, grant, known);
         await host.revokeInvitations(accountId);
         await bound(accountId);
-        const grant = grantFor(signIn);
-        state.update((draft) => {
-          for (const [id, pending] of Object.entries(draft.pending)) {
-            if (pending.accountId === accountId) delete draft.pending[id];
-          }
-          setGrant(draft, accountId, grant);
-        });
+        state.update((draft) => dropPending(draft, accountId));
         const account = (await host.accounts()).find((entry) => entry.id === accountId);
         const issuedAt = now();
         const invitation = await host.issueInvitation(accountId, INVITATION_TTL_MS);
@@ -338,10 +410,9 @@ export function createSignInService({ host, state, config, log, now = Date.now }
           return "device_gone";
         }
         if ((await find(signIn.identity))?.id !== account.id) return "other_account";
-        await host.upsertPerson(signIn.identity, signIn.label, signIn.permissions);
         const grant = grantFor(signIn);
+        await write(signIn.identity, signIn.label, grant, account.id);
         state.update((draft) => {
-          setGrant(draft, account.id, grant);
           draft.signIns[target.credentialId] = {
             accountId: account.id,
             authAt: signIn.authAt,
@@ -371,18 +442,23 @@ export function createSignInService({ host, state, config, log, now = Date.now }
           if (grant.claim === claim) {
             state.update((draft) => setGrant(draft, known.id, { ...grant, groups: kept }));
           }
-          if (await settle(known)) await host.endSessions(known.id);
+          // If the account cannot be updated, it stays refused and is closed all the same.
+          const changed = await settle(known).catch((error) => {
+            failed("Updating an account")(error);
+            return true;
+          });
+          if (changed) await endAll([known.id]);
           return;
         }
-        // Their devices go. Agents keep running.
-        await host.revokeInvitations(known.id);
+        // Their devices go, and agents keep running. Refused from here on, whatever of this fails.
         await bound(known.id);
         state.update((draft) => dropAccount(draft, known.id));
-        // Listed again: no new link can be redeemed any more.
+        // Listed again: no link of theirs can be redeemed any more.
         for (const device of (await find(identity))?.devices ?? []) {
-          await host.revokeDevice(device.id);
+          await host.revokeDevice(device.id).catch(failed("Removing a device"));
         }
-        await host.endSessions(known.id);
+        await host.revokeInvitations(known.id).catch(failed("Cancelling unused links"));
+        await endAll([known.id]);
         log("Removed the devices of a person who is in no mapped group.");
       });
     },
@@ -421,16 +497,28 @@ export function createSignInService({ host, state, config, log, now = Date.now }
       );
       if (!account) return false;
       return exclusive(account.identity, async () => {
-        state.update((draft) => {
-          close(draft, account.identity);
-          for (const [id, pending] of Object.entries(draft.pending)) {
-            if (pending.accountId === account.id) delete draft.pending[id];
-          }
-        });
-        await through.revokeInvitations(account.id);
         await bound(account.id);
+        try {
+          // Refused from here on: this device, and every unused link of its person.
+          state.update((draft) => {
+            close(draft, account.identity);
+            dropPending(draft, account.id);
+            dropDevice(draft, credentialId);
+          });
+        } catch (error) {
+          // The device goes all the same.
+          failed("Recording a sign-out")(error as Error);
+        }
+        // Then the device, and only then the links: nothing may keep the device from being removed.
         const revoked = await through.revokeDevice(credentialId);
-        state.update((draft) => dropDevice(draft, credentialId));
+        try {
+          await through.revokeInvitations(account.id);
+        } catch (error) {
+          failed("Cancelling unused links")(error as Error);
+          throw new Error(
+            "The device was signed out, but Paseo could not cancel this person's unused links. The plugin refuses them.",
+          );
+        }
         return revoked;
       });
     },

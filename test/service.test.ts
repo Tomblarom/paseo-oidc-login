@@ -356,3 +356,186 @@ test("settings changed while the plugin was stopped are applied at start", async
   assert.deepEqual(permissionsOf(f, device.accountId), ["daemon.read"]);
   assert.equal(await allowed(f, device), true);
 });
+
+/** What the plugin is after a restart: new objects over the same files. */
+function restarted(f: ReturnType<typeof fixture>) {
+  const state = openState(f.directory, f.log, f.now);
+  const config = () => f.settings.value;
+  return createSignInService({ host: f.host, state, config, log: f.log, now: f.now });
+}
+
+/** The two ways a write can fail after Paseo has taken it, set off by the next update. */
+const afterTheHostTookIt = {
+  "the answer is lost": (f: ReturnType<typeof fixture>) => {
+    f.fake.updated = () => {
+      f.fake.updated = () => {};
+      throw new Error("the connection dropped");
+    };
+  },
+  "the state cannot be written": (f: ReturnType<typeof fixture>) => {
+    const { update } = f.state;
+    f.fake.updated = () => {
+      f.fake.updated = () => {};
+      f.state.update = () => {
+        f.state.update = update;
+        throw new Error("disk full");
+      };
+    };
+  },
+};
+
+for (const [failure, arrange] of Object.entries(afterTheHostTookIt)) {
+  test(`raised rights do not outlive the settings when ${failure}`, async () => {
+    const f = fixture();
+    const device = await enroll(f, "alice", "laptop");
+    const before = f.settings.value.groups;
+    f.settings.value.groups = [mapping("paseo-users", "workspace.read", "daemon.manage")];
+    arrange(f);
+    await f.service.apply();
+    assert.ok(permissionsOf(f, device.accountId).includes("daemon.manage"), "the host took it");
+    assert.equal(await allowed(f, device), false);
+
+    f.settings.value.groups = before;
+    const service = restarted(f);
+    await service.start(Promise.resolve(true));
+    assert.deepEqual(permissionsOf(f, device.accountId), ["workspace.read"]);
+    assert.equal((await service.gate.admit(device)).allow, true);
+  });
+
+  test(`an aborted sign-in does not keep its rights when ${failure}`, async () => {
+    const f = fixture();
+    f.settings.value.groups = [mapping("paseo-users", "workspace.read"), mapping("admins", "daemon.manage")];
+    const device = await enroll(f, "alice", "laptop");
+    const admin = {
+      ...person("alice", f.clock.time),
+      groups: ["paseo-users", "admins"],
+      permissions: ["workspace.read", "daemon.manage"],
+    } as ReturnType<typeof person>;
+    arrange(f);
+    await assert.rejects(f.service.enroll(admin));
+    assert.ok(permissionsOf(f, device.accountId).includes("daemon.manage"), "the host took it");
+    assert.equal(await allowed(f, device), false, "what the account has is not known");
+
+    f.settings.value.groups = [mapping("paseo-users", "workspace.read")];
+    await f.service.apply();
+    assert.deepEqual(permissionsOf(f, device.accountId), ["workspace.read"]);
+    assert.equal(await allowed(f, device), true);
+  });
+}
+
+test("rights are not sent when it cannot be recorded that they are about to change", async () => {
+  const f = fixture();
+  const device = await enroll(f, "alice", "laptop");
+  f.settings.value.groups = [mapping("paseo-users", "daemon.manage")];
+  const { update } = f.state;
+  f.state.update = () => {
+    throw new Error("disk full");
+  };
+  await f.service.apply();
+  await assert.rejects(f.service.enroll({ ...person("alice", f.clock.time), permissions: ["daemon.manage"] }));
+  f.state.update = update;
+  assert.deepEqual(permissionsOf(f, device.accountId), ["workspace.read"]);
+});
+
+test("a sign-in that failed locks nobody out: the next sign-in or start heals it", async () => {
+  const f = fixture();
+  const device = await enroll(f, "alice", "laptop");
+  const more = {
+    ...person("alice", f.clock.time),
+    permissions: ["workspace.read", "workspace.write"],
+  } as ReturnType<typeof person>;
+  for (const heal of [
+    async () => void (await f.service.start(Promise.resolve(true))),
+    async () => void (await f.service.renew(person("alice", f.clock.time), device)),
+  ]) {
+    f.fake.broken.add("alice");
+    await assert.rejects(f.service.enroll(more));
+    assert.equal(await allowed(f, device), false);
+    f.fake.broken.clear();
+    await heal();
+    assert.equal(await allowed(f, device), true);
+  }
+});
+
+test("a connection made while a sign-in changes the rights waits for it", async () => {
+  const f = fixture();
+  const device = await enroll(f, "alice", "laptop");
+  let verdict!: ReturnType<typeof f.service.gate.admit>;
+  f.fake.updated = async () => {
+    verdict = f.service.gate.admit(device);
+    await new Promise((resolve) => setImmediate(resolve));
+  };
+  f.settings.value.groups = [mapping("paseo-users", "workspace.read", "workspace.write")];
+  await f.service.enroll({
+    ...person("alice", f.clock.time),
+    permissions: ["workspace.read", "workspace.write"],
+  } as ReturnType<typeof person>);
+  assert.equal((await verdict).allow, true);
+});
+
+test("an account that cannot be closed keeps nobody else open and is tried again", async () => {
+  const f = fixture();
+  const alice = await enroll(f, "alice", "laptop");
+  const bob = await enroll(f, "bob", "desktop");
+  f.settings.value.groups = [mapping("paseo-users", "daemon.read")];
+  f.fake.stuck.set(alice.accountId, 2);
+  f.fake.events.length = 0;
+  await f.service.apply();
+  assert.deepEqual(f.fake.events, [`ended ${bob.accountId}`, `ended ${alice.accountId}`]);
+});
+
+test("whatever fails at start, the second round runs and the listing is tried again", async () => {
+  const f = fixture();
+  const alice = await enroll(f, "alice", "laptop");
+  const bob = await enroll(f, "bob", "desktop");
+  f.fake.events.length = 0;
+  // Alice can never be closed, and the first listing fails.
+  f.fake.stuck.set(alice.accountId, Infinity);
+  f.fake.unlisted = 1;
+  await f.service.start(Promise.resolve(true));
+  assert.deepEqual(f.fake.events, [`ended ${bob.accountId}`, `ended ${bob.accountId}`]);
+  assert.ok(f.logs.some((line) => /Closing the connections of an account failed/.test(line)));
+
+  // Even a listing that never works does not end the start in an error.
+  f.fake.unlisted = Infinity;
+  await f.service.start(Promise.resolve(true), { settings: false });
+});
+
+test("a sign-out removes the device even when the unused links cannot be cancelled", async () => {
+  const f = fixture();
+  const device = await enroll(f, "alice", "laptop");
+  await f.service.enroll(person("alice", f.clock.time));
+  f.clock.time += 1;
+  f.fake.uncancellable = true;
+  await assert.rejects(f.service.signOut(device.credentialId), /signed out, but/);
+  assert.equal(f.fake.accountsById.get(device.accountId)!.devices.length, 0);
+  assert.equal(await allowed(f, device), false);
+  assert.equal(f.service.gate.awaits(device.accountId), false, "the unused link is refused");
+});
+
+test("a sign-out removes the device even when it cannot be written down", async () => {
+  const f = fixture();
+  const device = await enroll(f, "alice", "laptop");
+  f.state.update = () => {
+    throw new Error("disk full");
+  };
+  assert.equal(await f.service.signOut(device.credentialId), true);
+  assert.equal(f.fake.accountsById.get(device.accountId)!.devices.length, 0);
+});
+
+test("removal from the groups removes the devices even when links cannot be cancelled", async () => {
+  const f = fixture();
+  const device = await enroll(f, "alice", "laptop");
+  f.fake.uncancellable = true;
+  await f.service.turnAway(person("alice", 0).identity, [], "groups");
+  assert.equal(f.fake.accountsById.get(device.accountId)!.devices.length, 0);
+  assert.equal(await allowed(f, device), false);
+});
+
+test("a sign-out dated in the future, after the clock was set back, blocks no new sign-in", async () => {
+  const f = fixture();
+  const device = await enroll(f, "alice", "laptop");
+  await f.service.signOut(device.credentialId);
+  f.clock.time -= HOUR;
+  await enroll(f, "alice", "laptop");
+});

@@ -135,16 +135,19 @@ export function createWebHandler(options: WebOptions) {
   const again = (request: Request) =>
     note(request, 400, request.text.againTitle, request.text.againText, true);
 
+  // `__Host-` cookies can only come from this very host name, not from a neighbour under the same
+  // domain that would have somebody finish its own sign-in. They have to be for every path.
   function setCookie(request: Request, name: string, value: string, maxAge: number) {
     const { prefix, secure } = request.address;
+    const scope = secure ? "Path=/; Secure" : `Path=${prefix}/`;
     request.response.appendHeader(
       "Set-Cookie",
-      `${name}=${value}; Path=${prefix}/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure ? "; Secure" : ""}`,
+      `${name}=${value}; ${scope}; HttpOnly; SameSite=Lax; Max-Age=${maxAge}`,
     );
   }
 
   const cookieName = (request: Request, name: string) =>
-    `${request.address.secure ? "__Secure-" : ""}paseo_oidc_${name}`;
+    `${request.address.secure ? "__Host-" : ""}paseo_oidc_${name}`;
 
   function spend(key: string, ttlSeconds: number) {
     state.update((draft) => {
@@ -297,14 +300,13 @@ export function createWebHandler(options: WebOptions) {
       now(),
     );
     const name = cookieName(request, "confirm");
-    const key = `confirm:${confirmation?.id}`;
-    if (!confirmation || request.cookies.get(name) !== confirmation.id || state.value.used[key]) {
-      return again(request);
-    }
+    if (!confirmation || request.cookies.get(name) !== confirmation.id) return again(request);
     if (!(await options.ready())) {
       return note(request, 503, request.text.notReadyTitle, request.text.notReadyText);
     }
-    // Spent before anything happens, so a second press cannot do it twice.
+    // Nothing is awaited between this check and the mark, so of several presses one gets through.
+    const key = `confirm:${confirmation.id}`;
+    if (state.value.used[key]) return again(request);
     spend(key, CONFIRM_TTL_S);
     setCookie(request, name, "", 0);
     const current = config();
@@ -370,21 +372,8 @@ export function createWebHandler(options: WebOptions) {
     const text = texts(language);
     const base = { response, language, text };
     try {
+      // The limit first: nothing a caller sends may get work or a log line past it.
       const current = config();
-      const address = publicAddress(current.publicUrl);
-      if (!address) {
-        return send(base, 503, text.notReadyTitle, [paragraph(text.notReadyText)]);
-      }
-      if ((raw.url?.length ?? 0) > 8192) {
-        return send(base, 414, text.notFoundTitle, [paragraph(text.notFoundText)]);
-      }
-      const url = new URL(raw.url ?? "/", "http://listener.invalid");
-      const path = url.pathname.startsWith(`${address.prefix}/`)
-        ? url.pathname.slice(address.prefix.length)
-        : url.pathname === address.prefix
-          ? "/"
-          : null;
-      const request: Request = { ...base, url, address, cookies: cookies(raw.headers.cookie) };
       const trusted = proxyList(current.trustedProxies).list;
       const forwarded = raw.headers["x-forwarded-for"];
       const caller = clientAddress(
@@ -395,8 +384,28 @@ export function createWebHandler(options: WebOptions) {
       const wait = limiter.check(rateKey(caller));
       if (wait) {
         response.setHeader("Retry-After", String(wait));
-        return note(request, 429, text.limitTitle, text.limitText);
+        return send(base, 429, text.limitTitle, [paragraph(text.limitText)]);
       }
+      const address = publicAddress(current.publicUrl);
+      if (!address) {
+        return send(base, 503, text.notReadyTitle, [paragraph(text.notReadyText)]);
+      }
+      if ((raw.url?.length ?? 0) > 8192) {
+        return send(base, 414, text.notFoundTitle, [paragraph(text.notFoundText)]);
+      }
+      let url: URL;
+      try {
+        url = new URL(raw.url ?? "/", "http://listener.invalid");
+      } catch {
+        // Not logged: anyone can send this.
+        return send(base, 400, text.notFoundTitle, [paragraph(text.notFoundText)]);
+      }
+      const path = url.pathname.startsWith(`${address.prefix}/`)
+        ? url.pathname.slice(address.prefix.length)
+        : url.pathname === address.prefix
+          ? "/"
+          : null;
+      const request: Request = { ...base, url, address, cookies: cookies(raw.headers.cookie) };
       if (raw.method === "GET" && path === "/health") {
         headers(response, "text/plain; charset=utf-8");
         response.end(HEALTH_ANSWER);

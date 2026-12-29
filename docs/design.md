@@ -55,6 +55,7 @@ The cost: two links of one person cannot be open at once.
 | The ticket is in the address | The app's button can only open an address. It grants nothing without signing in as the device's own account |
 | The plugin's refusal message has one language, set by the owner | The admission hook is not told the app's language. The sign-in pages follow the browser |
 | German settings labels follow that setting too | The 0.23.0 app has no German |
+| Over HTTPS the cookies are `__Host-` cookies for `/` | A neighbouring host name can plant any other cookie and have somebody finish its sign-in. Paseo on the same host name receives them too; they are sealed, `HttpOnly` and short-lived |
 | `Referrer-Policy: same-origin` | With `no-referrer` browsers send `Origin: null`, and the confirmation form checks the origin |
 | Plain `http` only for loopback, for both the public address and the issuer | Cookies and codes must not travel unprotected |
 | Apps may be given a dial address without TLS, with a warning | Private networks with their own encryption exist |

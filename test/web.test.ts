@@ -409,3 +409,51 @@ test("a subject the host would change is refused, not merged with somebody else"
   f.mock.user = { sub: "User-Alice", name: "Other Alice", groups: ["paseo-users"] };
   assert.equal((await f.signIn()).page.status, 200);
 });
+
+test("over HTTPS the cookies are ones no neighbouring host name can set", async () => {
+  const f = await setup();
+  const origin = new URL(f.base.replace("http:", "https:")).origin;
+  f.settings.value.publicUrl = f.base.replace("http:", "https:");
+  const user = browser();
+  const begun = await user.send(`${f.base}/login`);
+  const back = await call(begun.headers.location as string);
+  const page = await user.send((back.headers.location as string).replace("https:", "http:"));
+  const set = [begun, page].flatMap((answer) => [answer.headers["set-cookie"] ?? []].flat());
+  assert.ok(set.length >= 3, "the flow, its removal and the confirmation");
+  for (const line of set) {
+    assert.match(line, /^__Host-paseo_oidc_[^;]+; Path=\/; Secure; HttpOnly; SameSite=Lax; Max-Age=\d+$/);
+  }
+  const token = /name="token" value="([^"]+)"/.exec(page.body)![1]!;
+  assert.equal((await f.confirm(user, token, { origin })).status, 200);
+});
+
+test("an address that cannot be read counts against the limit and leaves no log line", async () => {
+  const limits = { perCaller: 3, total: 100, windowMs: 60_000, callers: 10 };
+  const f = await setup({ limits });
+  const { hostname, port } = new URL(f.base);
+  const raw = () =>
+    new Promise<number>((resolve, reject) => {
+      httpRequest({ host: hostname, port, path: "//[/../signin/", agent: false }, (response) => {
+        response.resume();
+        resolve(response.statusCode!);
+      })
+        .on("error", reject)
+        .end();
+    });
+  const answers = [];
+  for (let index = 0; index < 5; index++) answers.push(await raw());
+  assert.deepEqual(answers, [400, 400, 400, 429, 429]);
+  assert.deepEqual(f.logs, []);
+});
+
+test("one confirmation pressed several times at once works once", async () => {
+  const f = await setup();
+  const { user, token } = await f.signIn();
+  const isProtected = f.host.isProtected;
+  f.host.isProtected = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    return isProtected();
+  };
+  const answers = await Promise.all([1, 2, 3].map(() => f.confirm(user, token!)));
+  assert.deepEqual(answers.map((answer) => answer.status).sort(), [200, 400, 400]);
+});

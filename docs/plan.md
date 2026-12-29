@@ -11,19 +11,15 @@ Baseline: Paseo 0.23.0. Status of each claim: **read** = found in the 0.23.0 sou
 - Invitations enroll a device key (Ed25519) for an account. The app keeps the key, the host stores only the public part.
 - The owner's local socket bypasses all plugin checks.
 
-## Design to prove
+## Design (decided on 2026-12-29)
 
-**Phase 0 result:** steps 1 and 5 exclude each other, because an authenticator cannot see the device key, and the fallback fails for the same reason. [feasibility.md](feasibility.md) has the evidence and the recommended flow. The design decision is open.
+The coordinator decided this on the maintainer's instruction to proceed without waiting for approvals, after checking [feasibility.md](feasibility.md) against the installed 0.23.0 code. The sequence is described there under "Recommended flow".
 
-The connection data an authenticator sees contains a client-chosen `clientId`, but no proven device key. Letting a device in because "somebody signed in for this `clientId`" would make that ID a password. Preferred flow instead:
-
-1. The app connects without a valid sign-in. The authenticator answers with a challenge and an `open_url` action to the plugin's sign-in page.
-2. The browser goes through the provider: authorization code flow with PKCE, `state` and `nonce`.
-3. The callback checks the ID token and the allowed groups, and upserts the external account with the permissions its group maps to.
-4. The plugin creates a short-lived, single-use invitation for exactly this account and hands it to the app through the invitation link Paseo already supports. The app enrolls its own device key.
-5. From then on the device signs in with its key. `access.admit.before` checks when this account and device last signed in at the provider. After the configured time (default 7 days) it denies with the `open_url` action, and signing in again renews it.
-
-Fallback if a step turns out to be impossible: a one-time code that the app shows and the person confirms on the sign-in page. Document why.
+1. **No authenticator.** The person signs in on the plugin's page, gets a single-use invitation and pastes or scans it in the app. `access.admit.before` enforces the expiry and offers **Sign in** from then on. The button on the very first contact is given up.
+2. **The expiry fails open** when the plugin is off or broken, so the owner is never locked out. The plugin does not mark itself as required. README and settings say so, explain how to remove enrolled devices, and describe the `required` flag with its risk for people who prefer the opposite.
+3. **Whoever may open a terminal or run agents is trusted like the owner.** The plugin grants owner permissions only through a group explicitly mapped to them. Without such a mapping nobody becomes an owner through the plugin.
+4. **Relay-only hosts are not supported** in v0.1.
+5. The password keeps working and stays outside the expiry. The plugin does not switch it off in v0.1.
 
 ## Phase 0: prove before building (answered in [feasibility.md](feasibility.md))
 
@@ -56,8 +52,8 @@ Check these and the open pull requests again before every release.
 - Accounts are matched by issuer and subject, never by e-mail address or name.
 - No group configured means nobody gets in through the plugin. Removing a person from the group takes effect at the next sign-in at the latest, and the document says so.
 - A sign-in started by somebody else must not enroll their device. The page names the device and asks for confirmation.
-- Turning password sign-in off is a separate, explicit setting. It is only offered after the person changing it has signed in through the provider as an owner, and the local socket is named as the way back.
-- Permissions only ever come from the group mapping. No path leads from collaborator to owner.
+- The plugin issues no links while the host lets everybody in as the owner (access `open` without a password), and says why.
+- Permissions only ever come from the group mapping. The plugin never raises an account beyond it. A terminal or an agent on the host is outside this boundary, and the README says so.
 - Rate limits on the listener, no open redirect, no secrets in URLs that end up in proxy logs where avoidable. Say where it is not avoidable.
 
 ## Acceptance

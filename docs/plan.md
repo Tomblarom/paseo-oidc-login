@@ -13,7 +13,7 @@ Baseline: Paseo 0.23.0. Status of each claim: **read** = found in the 0.23.0 sou
 
 ## Design (decided on 2026-12-29)
 
-The coordinator decided this on the maintainer's instruction to proceed without waiting for approvals, after checking [feasibility.md](feasibility.md) against the installed 0.23.0 code. The sequence is described there under "Recommended flow".
+Decided after checking [feasibility.md](feasibility.md) against the installed 0.23.0 code. The sequence is described there under "Recommended flow".
 
 1. **No authenticator.** The person signs in on the plugin's page, gets a single-use invitation and pastes or scans it in the app. `access.admit.before` enforces the expiry and offers **Sign in** from then on. The button on the very first contact is given up.
 2. **The expiry fails open** when the plugin is off or broken, so the owner is never locked out. The plugin does not mark itself as required. README and settings say so, explain how to remove enrolled devices, and describe the `required` flag with its risk for people who prefer the opposite.

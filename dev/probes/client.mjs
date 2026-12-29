@@ -66,6 +66,18 @@ export function hello({ device = newDevice(), keyless = false, password, invite,
   });
 }
 
+/** Whether the host closes a connection that was kept open. */
+export const closedWithin = (socket, ms) =>
+  socket.readyState >= 2
+    ? Promise.resolve(true)
+    : new Promise((done) => {
+        const timer = setTimeout(() => done(false), ms);
+        socket.addEventListener("close", () => {
+          clearTimeout(timer);
+          done(true);
+        });
+      });
+
 /** One word for what happened. */
 export const short = (result) =>
   result.outcome === "admitted"

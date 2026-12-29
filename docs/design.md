@@ -43,6 +43,7 @@ The cost: two links of one person cannot be open at once.
 | An `error=` answer from the provider removes nothing | It is not authenticated: anyone holding a renewal address could produce it and sign somebody out |
 | A missing groups claim counts as no group | Failing closed. A misconfigured claim name therefore removes devices at the next sign-in |
 | Taken out of every group: all devices go at the next sign-in attempt | Nothing tells the plugin earlier without stored refresh tokens, which v0.1 does not keep |
+| Every start closes the connections of all accounts the plugin made: at once, and again when its hooks are live | While a plugin is stopped or replaced, Paseo admits devices without an end and judges only new connections. Hooks go live after the entry has returned and nothing announces it, so the plugin asks for an invitation no host can make and waits to be asked about it (`whenLive`) |
 | A shorter lifetime applies at once, a longer one to later sign-ins only | Never extend what was already granted. Paseo keeps the end an open connection was admitted with, so shortening closes the connections and the apps reconnect |
 | One renewal ticket per device, 24 hours | Retries of an expired device must not pile up, and the button must keep working for a while |
 | The ticket is in the address | The app's button can only open an address. It grants nothing without signing in as the device's own account |

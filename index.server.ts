@@ -29,7 +29,10 @@ export default async function contribute(server: PluginServerContext) {
   const state = openState(server.dataDir, log);
   const host = hostAccess(server.paseo);
   const service = createSignInService({ host, state, config: () => config, log });
-  registerGate(server, service.gate);
+  const hooks = registerGate(server, service.gate);
+  const stopping = new AbortController();
+  let started = false;
+  const failed = (error: Error) => log(`Reconnecting devices failed: ${error.name}`);
 
   const secret = () => {
     const result = readSecretFile(config.clientSecretFile);
@@ -55,10 +58,7 @@ export default async function contribute(server: PluginServerContext) {
     const shortened = values.lifetimeHours < config.lifetimeHours;
     config = values;
     // Open connections carry the end they were admitted with; a shorter lifetime ends them now.
-    // At start `config` still holds the default, so this can also run once without need.
-    if (shortened) {
-      void service.reconnect().catch((error) => log(`Reconnecting devices failed: ${error.name}`));
-    }
+    if (shortened && started) void service.reconnect().catch(failed);
     return listener.listen(values.listenHost, values.listenPort);
   };
 
@@ -68,6 +68,9 @@ export default async function contribute(server: PluginServerContext) {
   const saved = await settings.read();
   if (saved.status === "ready") await apply(saved.values);
   else log("The settings cannot be read. Open the plugin's settings to repair them.");
+  started = true;
+  // Not awaited: the hooks go live only after this function has returned.
+  void service.start(hooks.whenLive(stopping.signal)).catch(failed);
 
   server.handle(statusRpc, (_input, { account }) => {
     requireOwner(account);
@@ -86,5 +89,8 @@ export default async function contribute(server: PluginServerContext) {
     return { signedOut: await service.signOut(credentialId, hostAccess(paseo)) };
   });
 
-  return () => listener.close();
+  return () => {
+    stopping.abort();
+    return listener.close();
+  };
 }

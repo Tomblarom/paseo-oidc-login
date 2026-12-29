@@ -152,8 +152,25 @@ export interface Gate {
 
 const isManaged = (account: PluginAccount) => !account.service && markOf(account.metadata) !== null;
 
-export function registerGate(server: PluginServerContext, gate: Gate): void {
+/** Names no account. An invitation for it can only tell whether the plugin's hooks are asked. */
+const PROBE_ACCOUNT = `${PLUGIN_ID}-hook-probe`;
+const PROBE_ATTEMPTS = 65;
+
+const pause = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener("abort", done);
+  });
+
+/** Registers the plugin's hooks. */
+export function registerGate(server: PluginServerContext, gate: Gate) {
   const host = hostAccess(server.paseo);
+  let asked = false;
 
   server.addHook("access.admit.before", async ({ request }, { account }) => {
     // Only saved device sign-ins are judged. The password, the local socket and agents' own access
@@ -176,7 +193,9 @@ export function registerGate(server: PluginServerContext, gate: Gate): void {
   server.addHook("access.invitation.before", async ({ request }, { account }) => {
     if (request.targetKind !== "existing_account" || !request.targetAccountId) return;
     if (request.kind === "create" && account.service && account.metadata.pluginId === PLUGIN_ID) {
-      return;
+      if (request.targetAccountId !== PROBE_ACCOUNT) return;
+      asked = true;
+      return { type: "deny", message: "Probe of the plugin's hooks." };
     }
     if (request.kind === "redeem" && gate.awaits(request.targetAccountId)) return;
     if (!(await host.accounts()).some((entry) => entry.id === request.targetAccountId)) return;
@@ -196,4 +215,25 @@ export function registerGate(server: PluginServerContext, gate: Gate): void {
     if (event.action === "credential_revoked") gate.deviceRevoked(event.credentialId);
     if (event.action === "revoked") gate.accountRevoked(event.accountId);
   });
+
+  return {
+    /**
+     * Resolves once Paseo asks this plugin's hooks, the admission hook among them: they are all
+     * published in one step, some time after the plugin's entry has returned, and nothing announces
+     * it. So the plugin asks for an invitation the host can never make. The host asks the hooks
+     * before it looks for the account, and nothing is created either way.
+     *
+     * `false` means it could not be confirmed, or the plugin is stopping.
+     */
+    async whenLive(signal: AbortSignal): Promise<boolean> {
+      for (let attempt = 0; attempt < PROBE_ATTEMPTS && !signal.aborted; attempt++) {
+        await server.paseo.access.invitations
+          .create({ targetKind: "existing_account", targetAccountId: PROBE_ACCOUNT, expiresInMs: 1000 })
+          .catch(() => {});
+        if (asked) return true;
+        await pause(Math.min(50 * 2 ** attempt, 2000), signal);
+      }
+      return false;
+    },
+  };
 }

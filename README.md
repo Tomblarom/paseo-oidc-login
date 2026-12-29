@@ -184,8 +184,9 @@ Read this before you rely on it.
   Expiry and groups do not bind such a person. Give these permissions only to people you would
   trust with the host.
 - **While the plugin is disabled, broken or removed, enrolled devices stay signed in without
-  expiry.** Paseo lets a device in when the plugin that would refuse it is not running. Sign them
-  out first, or afterwards with `paseo access ls` and `paseo access revoke cred_…`.
+  expiry.** Paseo lets a device in when the plugin that would refuse it is not running. Once the
+  plugin runs again, it closes all such connections and they are judged. While it is off for good,
+  sign devices out first, or afterwards with `paseo access ls` and `paseo access revoke cred_…`.
   If you prefer the opposite, `paseo plugin require oidc-login` makes Paseo refuse whenever the
   plugin fails to answer. Know the price: a broken required plugin then locks out managed devices,
   and can stop operations for everybody until you run `paseo plugin unrequire oidc-login`
@@ -221,6 +222,10 @@ sign-ins with an error code and the claim concerned, never tokens.
 clear
 paseo plugin update oidc-login --ref v0.1.0
 ```
+
+**Updating, reloading or restarting the plugin reconnects everybody with an enrolled device.**
+While it is being replaced, Paseo lets every device in, so the plugin closes their connections as
+soon as it is back. Apps reconnect by themselves; agents keep running.
 
 Settings, sign-ins and the list of devices survive updates and restarts. The plugin keeps them in
 `<PASEO_HOME>/plugin-data/oidc-login`; if that is lost or damaged, people sign in again.

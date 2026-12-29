@@ -195,12 +195,27 @@ test("a failure while judging refuses instead of throwing", async () => {
   assert.equal(verdict.allow, false);
 });
 
-test("after a shorter lifetime, everybody with a sign-in is judged again", async () => {
+test("reconnecting closes the connections of every account the plugin made", async () => {
   const f = fixture();
   const alice = await enroll(f, "alice", "laptop");
   await enroll(f, "alice", "phone");
+  // Bob's device has no sign-in: enrolled while the plugin was off, or the state was lost.
   const bob = await enroll(f, "bob", "desktop");
+  f.state.update((draft) => void delete draft.signIns[bob.credentialId]);
   f.fake.events.length = 0;
   await f.service.reconnect();
   assert.deepEqual(f.fake.events.sort(), [`ended ${alice.accountId}`, `ended ${bob.accountId}`].sort());
+});
+
+test("at start, connections are closed at once and again when the hook is live", async () => {
+  const f = fixture();
+  const alice = await enroll(f, "alice", "laptop");
+  f.fake.events.length = 0;
+  let live!: (value: boolean) => void;
+  const started = f.service.start(new Promise((resolve) => (live = resolve)));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(f.fake.events, [`ended ${alice.accountId}`]);
+  live(true);
+  await started;
+  assert.deepEqual(f.fake.events, [`ended ${alice.accountId}`, `ended ${alice.accountId}`]);
 });

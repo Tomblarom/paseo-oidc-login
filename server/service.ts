@@ -146,8 +146,29 @@ export function createSignInService({ host, state, config, log, now = Date.now }
     },
   };
 
+  /**
+   * Closes the connections of everybody this plugin made an account for, so that the host judges them
+   * again. Their apps reconnect by themselves; agents and the owner's connections are not touched.
+   * The host's own list counts, not the sign-ins: a device may have none.
+   */
+  async function reconnect(): Promise<void> {
+    for (const account of await host.accounts()) await host.endSessions(account.id);
+  }
+
   return {
     gate,
+    reconnect,
+
+    /**
+     * While the plugin was stopped or being replaced, Paseo let every enrolled device in, without an
+     * end. Such connections are closed now, and once more when the host is known to ask the hook:
+     * until then a device that reconnects is let in again. `live` says when that is.
+     */
+    async start(live: Promise<boolean>): Promise<void> {
+      await reconnect();
+      if (!(await live)) log("Could not confirm that Paseo asks this plugin; closing connections again.");
+      await reconnect();
+    },
 
     /** A link for a new device. It replaces any unused link of the same person. */
     enroll(signIn: SignIn): Promise<{ token: string }> {
@@ -237,15 +258,6 @@ export function createSignInService({ host, state, config, log, now = Date.now }
         log("Removed the devices of a person who is in no mapped group.");
         return true;
       });
-    },
-
-    /**
-     * Closes the connections of everybody with a sign-in, so that the host judges them again. Their
-     * apps reconnect by themselves; agents keep running.
-     */
-    async reconnect(): Promise<void> {
-      const accounts = new Set(Object.values(state.value.signIns).map((entry) => entry.accountId));
-      for (const accountId of accounts) await host.endSessions(accountId);
     },
 
     async devices(through: Host = host): Promise<Device[]> {

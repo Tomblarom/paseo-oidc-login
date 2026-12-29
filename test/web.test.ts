@@ -1,0 +1,338 @@
+import assert from "node:assert/strict";
+import { createServer, request as httpRequest, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { after, test } from "node:test";
+import type { RateLimits } from "../server/ratelimit";
+import { createWebHandler } from "../server/web";
+import { startMockProvider } from "../dev/mock-provider.mjs";
+import { fixture } from "./helpers";
+
+const CLIENT = { clientId: "client", clientSecret: "s3cret-for-tests" };
+
+interface Answer {
+  status: number;
+  headers: Record<string, string | string[] | undefined>;
+  body: string;
+}
+
+function call(url: string, init: { method?: string; headers?: Record<string, string>; body?: string } = {}) {
+  return new Promise<Answer>((resolve, reject) => {
+    const request = httpRequest(url, { method: init.method ?? "GET", headers: init.headers, agent: false }, (response) => {
+      let body = "";
+      response.on("data", (chunk) => (body += chunk));
+      response.on("end", () => resolve({ status: response.statusCode!, headers: response.headers, body }));
+    });
+    request.on("error", reject);
+    request.end(init.body);
+  });
+}
+
+/** Only what a browser does with these pages: keeps cookies and posts the one form. */
+function browser(headers: Record<string, string> = {}) {
+  const jar = new Map<string, string>();
+  async function send(url: string, init: { method?: string; headers?: Record<string, string>; body?: string } = {}) {
+    const cookie = [...jar].map(([name, value]) => `${name}=${value}`).join("; ");
+    const answer = await call(url, {
+      ...init,
+      headers: { ...headers, ...(cookie ? { cookie } : {}), ...init.headers },
+    });
+    for (const line of [answer.headers["set-cookie"] ?? []].flat()) {
+      const [pair] = line.split(";");
+      const at = pair!.indexOf("=");
+      const value = pair!.slice(at + 1);
+      if (value) jar.set(pair!.slice(0, at), value);
+      else jar.delete(pair!.slice(0, at));
+    }
+    return answer;
+  }
+  return { jar, send };
+}
+
+async function setup(options: { limits?: RateLimits } = {}) {
+  const f = fixture(Date.now());
+  const mock = await startMockProvider({ ...CLIENT, slowMs: 3000 });
+  const server: Server = createServer();
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/signin`;
+  Object.assign(f.settings.value, { publicUrl: base, issuer: mock.issuer, clientId: CLIENT.clientId });
+  server.on(
+    "request",
+    createWebHandler({
+      config: () => f.settings.value,
+      ready: () => f.host.isProtected(),
+      provider: () => ({ ...f.settings.value, clientSecret: CLIENT.clientSecret }),
+      service: f.service,
+      state: f.state,
+      log: f.log,
+      now: f.now,
+      providerTimeoutSeconds: 1,
+      ...options,
+    }),
+  );
+  after(async () => {
+    server.closeAllConnections();
+    server.close();
+    await mock.close();
+  });
+
+  /** From a starting page to the address the provider sends the browser back to. */
+  async function toCallback(user: ReturnType<typeof browser>, start = `${base}/login`) {
+    const begun = await user.send(start);
+    assert.equal(begun.status, 303, begun.body);
+    const back = await call(begun.headers.location as string);
+    return back.headers.location as string;
+  }
+
+  async function signIn(user = browser(), start?: string) {
+    const page = await user.send(await toCallback(user, start));
+    const token = /name="token" value="([^"]+)"/.exec(page.body)?.[1];
+    return { user, page, token };
+  }
+
+  const confirm = (user: ReturnType<typeof browser>, token: string, headers: Record<string, string> = {}) =>
+    user.send(`${base}/confirm`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        origin: new URL(base).origin,
+        "sec-fetch-site": "same-origin",
+        ...headers,
+      },
+      body: `token=${encodeURIComponent(token)}`,
+    });
+
+  /** Signs in, confirms and lets `key` redeem the link. */
+  async function enroll(key: string) {
+    const { user, token } = await signIn();
+    const page = await confirm(user, token!);
+    const invite = /invite=([A-Za-z0-9_-]+)/.exec(page.body)![1]!;
+    const device = f.fake.redeem(invite, key)!;
+    f.service.gate.redeemed(device.invitationId);
+    assert.equal((await f.service.gate.admit(device)).allow, true);
+    return device;
+  }
+
+  const nothingHappened = () => {
+    assert.equal(f.fake.accountsById.size, 0);
+    assert.equal(f.fake.invitations.size, 0);
+  };
+
+  return { ...f, mock, base, toCallback, signIn, confirm, enroll, nothingHappened };
+}
+
+test("sign in, confirm, get a link once, redeem it", async () => {
+  const f = await setup();
+  const landing = await browser().send(`${f.base}/`);
+  assert.equal(landing.status, 200);
+  assert.match(String(landing.headers["content-security-policy"]), /default-src 'none'/);
+  assert.equal(landing.headers["cache-control"], "no-store");
+  const { user, page, token } = await f.signIn();
+  assert.equal(page.status, 200);
+  assert.match(page.body, /Alice Example/);
+  assert.ok(!page.body.includes("<script"));
+  f.nothingHappened();
+  const link = await f.confirm(user, token!);
+  assert.equal(link.status, 200, link.body);
+  assert.match(link.body, /tcp:\/\/127\.0\.0\.1:2\?invite=token-/);
+  assert.match(link.body, /<svg/);
+  assert.equal(f.fake.invitations.size, 1);
+  const again = await f.confirm(user, token!);
+  assert.equal(again.status, 400);
+  assert.equal(f.fake.invitations.size, 1);
+  assert.ok(!f.logs.join("\n").includes("token-"));
+});
+
+// Each with the reason it has to be refused for, so none passes by failing for another one.
+for (const [mode, status, reason] of [
+  ["wrong_issuer", 400, /claim iss/],
+  ["wrong_audience", 400, /claim aud/],
+  ["wrong_nonce", 400, /claim nonce/],
+  ["alg_none", 400, /OAUTH_INVALID_RESPONSE/],
+  ["alg_hmac", 400, /OAUTH_INVALID_RESPONSE/],
+  ["bad_signature", 400, /OAUTH_INVALID_RESPONSE/],
+  ["expired", 400, /OAUTH_JWT_TIMESTAMP_CHECK_FAILED claim exp/],
+  ["no_auth_time", 400, /no auth_time claim/],
+  ["old_auth_time", 400, /auth_time is older/],
+  ["slow", 502, /OAUTH_TIMEOUT/],
+  ["server_error", 502, /unreachable/],
+  ["userinfo_other_subject", 400, /OAUTH_JSON_ATTRIBUTE_COMPARISON_FAILED/],
+] as const) {
+  test(`a provider answering with ${mode} signs nobody in`, async () => {
+    const f = await setup();
+    await f.mock.setMode(mode);
+    const { page, token } = await f.signIn();
+    assert.equal(page.status, status, f.logs.join("\n"));
+    assert.equal(token, undefined);
+    f.nothingHappened();
+    assert.equal(f.logs.length, 1);
+    assert.match(f.logs[0]!, reason);
+    assert.ok(!f.logs[0]!.includes(CLIENT.clientSecret));
+    assert.doesNotMatch(f.logs[0]!, /eyJ/, "no token in the log");
+  });
+}
+
+test("metadata naming another issuer is refused before the browser leaves", async () => {
+  const f = await setup();
+  await f.mock.setMode("metadata_issuer");
+  const answer = await browser().send(`${f.base}/login`);
+  assert.equal(answer.status, 400);
+  assert.equal(answer.headers.location, undefined);
+});
+
+test("an unreachable provider gives a page that says so", async () => {
+  const f = await setup();
+  await f.mock.close();
+  const answer = await browser().send(`${f.base}/login`);
+  assert.equal(answer.status, 502);
+});
+
+test("new signing keys at the provider work at once", async () => {
+  const f = await setup();
+  await f.enroll("laptop");
+  await f.mock.setMode("new_keys");
+  const { page, token } = await f.signIn();
+  assert.equal(page.status, 200, page.body);
+  assert.ok(token);
+});
+
+test("groups may come from the userinfo response", async () => {
+  const f = await setup();
+  await f.mock.setMode("userinfo_groups");
+  const { page, token } = await f.signIn();
+  assert.equal(page.status, 200, page.body);
+  assert.ok(token);
+});
+
+test("the provider's running session is accepted only when the settings allow it", async () => {
+  const f = await setup();
+  f.settings.value.requireFreshLogin = false;
+  await f.mock.setMode("old_auth_time");
+  assert.ok((await f.signIn()).token);
+});
+
+test("a callback works once, and only in the browser that started it", async () => {
+  const f = await setup();
+  const victim = browser();
+  const attacker = browser();
+  const callback = await f.toCallback(attacker);
+  assert.equal((await victim.send(callback)).status, 400, "no cookie");
+  await f.toCallback(victim);
+  assert.equal((await victim.send(callback)).status, 400, "another flow's cookie");
+  assert.equal(f.mock.exchanges, 0);
+  const cookies = new Map(attacker.jar);
+  assert.equal((await attacker.send(callback)).status, 200);
+  for (const [name, value] of cookies) attacker.jar.set(name, value);
+  assert.equal((await attacker.send(callback)).status, 400, "replayed with the old cookie");
+  assert.equal(f.mock.exchanges, 1);
+  const forged = await f.toCallback(victim);
+  const other = new URL(forged);
+  other.searchParams.set("state", "somebody-elses");
+  assert.equal((await victim.send(other.href)).status, 400);
+  f.nothingHappened();
+});
+
+test("a confirmation is bound to its browser and to this site", async () => {
+  const f = await setup();
+  const { user, token } = await f.signIn();
+  assert.equal((await f.confirm(browser(), token!)).status, 400, "another browser");
+  assert.equal((await f.confirm(user, token!, { origin: "http://evil.example" })).status, 400);
+  assert.equal((await f.confirm(user, token!, { "sec-fetch-site": "cross-site" })).status, 400);
+  assert.equal((await f.confirm(user, `${token!.slice(0, -3)}abc`)).status, 400);
+  assert.equal((await f.confirm(user, "x".repeat(40_000))).status, 400);
+  f.nothingHappened();
+  f.clock.time += 6 * 60_000;
+  assert.equal((await f.confirm(user, token!)).status, 400, "too late");
+  f.nothingHappened();
+});
+
+test("an error from the provider changes nothing", async () => {
+  const f = await setup();
+  const device = await f.enroll("laptop");
+  const user = browser();
+  const callback = new URL(await f.toCallback(user));
+  callback.searchParams.delete("code");
+  callback.searchParams.set("error", "access_denied");
+  callback.searchParams.set("error_description", "<b>because</b>");
+  const answer = await user.send(callback.href);
+  assert.equal(answer.status, 403);
+  assert.ok(!answer.body.includes("because"));
+  assert.equal((await f.service.gate.admit(device)).allow, true);
+});
+
+test("somebody in no mapped group is turned away and loses their devices", async () => {
+  const f = await setup();
+  const device = await f.enroll("laptop");
+  f.mock.user = { ...f.mock.user, groups: ["something-else"] };
+  const { page, token } = await f.signIn();
+  assert.equal(page.status, 403);
+  assert.equal(token, undefined);
+  assert.equal((await f.service.gate.admit(device)).allow, false);
+  assert.equal(f.fake.accountsById.get(device.accountId)!.devices.length, 0);
+});
+
+test("a mapping removed between sign-in and confirmation counts", async () => {
+  const f = await setup();
+  const { user, token } = await f.signIn();
+  f.settings.value.groups = [];
+  assert.equal((await f.confirm(user, token!)).status, 403);
+  f.nothingHappened();
+});
+
+test("renewal names the device, renews it and nothing else", async () => {
+  const f = await setup();
+  const device = await f.enroll("laptop");
+  f.clock.time += 2 * 60 * 60_000;
+  // The provider's clock is real time; the sign-in starts in the plugin's time.
+  f.settings.value.requireFreshLogin = false;
+  const refused = await f.service.gate.admit(device);
+  const url = refused.allow ? "" : refused.action!.url;
+
+  f.mock.user = { sub: "user-bob", name: "Bob", groups: ["paseo-users"] };
+  const bob = await f.signIn(browser(), url);
+  assert.equal(bob.page.status, 403);
+  assert.equal(bob.token, undefined);
+  assert.equal(f.fake.accountsById.size, 1);
+
+  f.mock.user = { sub: "user-alice", name: "Alice Example", groups: ["paseo-users"] };
+  const alice = await f.signIn(browser(), url);
+  assert.match(alice.page.body, /laptop \(cli\)/);
+  assert.equal((await f.service.gate.admit(device)).allow, false, "not before confirming");
+  const done = await f.confirm(alice.user, alice.token!);
+  assert.equal(done.status, 200, done.body);
+  assert.ok(!done.body.includes("invite="));
+  assert.equal((await f.service.gate.admit(device)).allow, true);
+  assert.equal((await browser().send(url)).status, 404, "the renewal address is used up");
+  assert.equal((await browser().send(`${f.base}/renew?t=unknown`)).status, 404);
+});
+
+test("no sign-in while the host lets everybody in", async () => {
+  const f = await setup();
+  const { user, token } = await f.signIn();
+  f.fake.protected = false;
+  assert.equal((await f.confirm(user, token!)).status, 503);
+  assert.equal((await browser().send(`${f.base}/login`)).status, 503);
+  f.nothingHappened();
+});
+
+test("only the pages under the public path exist", async () => {
+  const f = await setup();
+  const origin = new URL(f.base).origin;
+  for (const url of [`${origin}/`, `${origin}/login`, `${origin}/signinx/login`, `${f.base}/nope`]) {
+    assert.equal((await browser().send(url)).status, 404, url);
+  }
+  assert.equal((await browser().send(`${f.base}/health`)).body, "paseo-oidc-login");
+  assert.equal((await browser().send(`${f.base}/login`, { method: "POST" })).status, 404);
+});
+
+test("a caller over the limit waits; forged forwarding headers do not help", async () => {
+  const limits = { perCaller: 3, total: 100, windowMs: 60_000, callers: 10 };
+  const f = await setup({ limits });
+  const from = (address: string) => browser({ "x-forwarded-for": address }).send(`${f.base}/health`);
+  for (let index = 0; index < 3; index++) assert.equal((await from(`198.51.100.${index}`)).status, 200);
+  const limited = await from("198.51.100.99");
+  assert.equal(limited.status, 429);
+  assert.ok(Number(limited.headers["retry-after"]) > 0);
+  // Behind a trusted proxy, its callers are told apart.
+  f.settings.value.trustedProxies = ["127.0.0.1"];
+  assert.equal((await from("198.51.100.99")).status, 200);
+});

@@ -1,0 +1,9 @@
+{
+  "id": "oidc-login",
+  "name": "OIDC Login",
+  "description": "Sign in to a Paseo host through your OpenID Connect provider.",
+  "requirements": {
+    "paseo": ">=0.23.0"
+  },
+  "build": [["npm", "ci", "--omit=dev", "--ignore-scripts"]]
+}

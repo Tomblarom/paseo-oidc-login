@@ -1,0 +1,199 @@
+/**
+ * Everything that depends on Paseo's access interface. When that interface changes, this is the file
+ * to replace; docs/plan.md lists the announced changes.
+ */
+import type { PaseoApi } from "@getpaseo/client";
+import type { PluginAccount, PluginServerContext } from "@getpaseo/plugin/server";
+import { PLUGIN_ID, type Permission } from "../shared/settings";
+
+/** Marks an account as made by this plugin, and says which provider account it belongs to. */
+const MARK = PLUGIN_ID;
+
+export interface Identity {
+  /** A short, stable name for the issuer; see `providerName`. */
+  provider: string;
+  subject: string;
+}
+
+export interface HostDevice {
+  id: string;
+  label: string;
+  clientType: string;
+  lastUsedAt: string;
+}
+
+export interface HostAccount {
+  id: string;
+  label: string;
+  identity: Identity;
+  devices: HostDevice[];
+}
+
+export interface Host {
+  /** Whether callers without any credential are kept out, whatever a password says. */
+  isProtected(): Promise<boolean>;
+  /** Only the accounts this plugin made. */
+  accounts(): Promise<HostAccount[]>;
+  upsertPerson(identity: Identity, label: string, permissions: Permission[]): Promise<string>;
+  issueInvitation(accountId: string, ttlMs: number): Promise<{ id: string; token: string }>;
+  /** Cancels every unused invitation for the account. */
+  revokeInvitations(accountId: string): Promise<void>;
+  revokeInvitation(invitationId: string): Promise<void>;
+  revokeDevice(credentialId: string): Promise<boolean>;
+  endSessions(accountId: string): Promise<void>;
+}
+
+export class AccountRemovedError extends Error {}
+
+function markOf(metadata: unknown): Identity | null {
+  const mark = (metadata as Record<string, unknown> | undefined)?.[MARK] as
+    | { provider?: unknown; subject?: unknown }
+    | undefined;
+  return typeof mark?.provider === "string" && typeof mark.subject === "string"
+    ? { provider: mark.provider, subject: mark.subject }
+    : null;
+}
+
+export function hostAccess(paseo: PaseoApi): Host {
+  return {
+    async isProtected() {
+      return (await paseo.access.status()).policy.mode === "protected";
+    },
+    async accounts() {
+      const { accounts } = await paseo.access.accounts.list();
+      return accounts.flatMap((account) => {
+        const identity = markOf(account.metadata);
+        if (!identity) return [];
+        return [
+          {
+            id: account.id,
+            label: account.label,
+            identity,
+            devices: (account.credentials ?? [])
+              .filter((credential) => credential.revokedAt === null)
+              .map(({ id, label, clientType, lastUsedAt }) => ({ id, label, clientType, lastUsedAt })),
+          },
+        ];
+      });
+    },
+    async upsertPerson(identity, label, permissions) {
+      try {
+        const account = await paseo.access.accounts.upsertExternal({
+          provider: identity.provider,
+          subject: identity.subject,
+          label,
+          permissions,
+          metadata: { [MARK]: { provider: identity.provider, subject: identity.subject } },
+        });
+        return account.id;
+      } catch (error) {
+        // An account the owner removed stays removed.
+        if ((error as { code?: string }).code === "account_revoked" || /revoked/i.test(String(error))) {
+          throw new AccountRemovedError("The account was removed by the owner.");
+        }
+        throw error;
+      }
+    },
+    async issueInvitation(accountId, ttlMs) {
+      const { invitation, token } = await paseo.access.invitations.create({
+        targetKind: "existing_account",
+        targetAccountId: accountId,
+        expiresInMs: ttlMs,
+      });
+      return { id: invitation.id, token };
+    },
+    async revokeInvitations(accountId) {
+      for (const invitation of await paseo.access.invitations.list()) {
+        if (invitation.targetAccountId === accountId) {
+          await paseo.access.invitations.revoke(invitation.id);
+        }
+      }
+    },
+    async revokeInvitation(invitationId) {
+      await paseo.access.invitations.revoke(invitationId);
+    },
+    async revokeDevice(credentialId) {
+      return (await paseo.access.credentials.revoke(credentialId)).revoked;
+    },
+    async endSessions(accountId) {
+      await paseo.access.sessions.evict({ accountId });
+    },
+  };
+}
+
+/** The link an app redeems with a device key it makes itself. Only direct connections have one. */
+export function inviteLink(
+  daemon: { host: string; port: number },
+  tls: boolean,
+  token: string,
+): string {
+  return `tcp://${daemon.host}:${daemon.port}?${tls ? "ssl=true&" : ""}invite=${encodeURIComponent(token)}`;
+}
+
+export interface Gate {
+  /**
+   * Judges a saved device sign-in of an account this plugin made. `allow` carries the time the host
+   * closes the connection; this is where Paseo's own sign-in expiry would be written instead.
+   */
+  admit(device: {
+    credentialId: string;
+    accountId: string;
+  }): Promise<
+    | { allow: true; expiresAt: number }
+    | { allow: false; message: string; action?: { url: string; label: string } }
+  >;
+  /** Whether an invitation the plugin issued for this account is still waiting for its device. */
+  awaits(accountId: string): boolean;
+  redeemed(invitationId: string): void;
+  invitationCancelled(invitationId: string): void;
+  deviceRevoked(credentialId: string): void;
+  accountRevoked(accountId: string): void;
+}
+
+const isManaged = (account: PluginAccount) => !account.service && markOf(account.metadata) !== null;
+
+export function registerGate(server: PluginServerContext, gate: Gate): void {
+  const host = hostAccess(server.paseo);
+
+  server.addHook("access.admit.before", async ({ request }, { account }) => {
+    // Only saved device sign-ins are judged. The password, the local socket and agents' own access
+    // carry none, so the owner and running agents are never affected.
+    if (!request.credentialId || !isManaged(account)) return;
+    const verdict = await gate.admit({ credentialId: request.credentialId, accountId: account.id });
+    if (verdict.allow) {
+      return { type: "allow", expiresAt: new Date(verdict.expiresAt).toISOString() };
+    }
+    return {
+      type: "deny",
+      reason: "signin_expired",
+      message: verdict.message,
+      ...(verdict.action ? { action: { type: "open_url" as const, ...verdict.action } } : {}),
+    };
+  });
+
+  // Devices of these accounts come from the sign-in page only, so a sign-in cannot reach a device
+  // somebody else invited.
+  server.addHook("access.invitation.before", async ({ request }, { account }) => {
+    if (request.targetKind !== "existing_account" || !request.targetAccountId) return;
+    if (request.kind === "create" && account.service && account.metadata.pluginId === PLUGIN_ID) {
+      return;
+    }
+    if (request.kind === "redeem" && gate.awaits(request.targetAccountId)) return;
+    if (!(await host.accounts()).some((entry) => entry.id === request.targetAccountId)) return;
+    return {
+      type: "deny",
+      message: "Devices of this account are added through the sign-in page.",
+    };
+  });
+
+  server.addHook("access.invitation.change.after", async ({ action, invitationId }) => {
+    if (!invitationId) return;
+    if (action === "redeemed") gate.redeemed(invitationId);
+    if (action === "revoked") gate.invitationCancelled(invitationId);
+  });
+
+  server.addHook("access.account.change.after", async (event) => {
+    if (event.action === "credential_revoked") gate.deviceRevoked(event.credentialId);
+    if (event.action === "revoked") gate.accountRevoked(event.accountId);
+  });
+}

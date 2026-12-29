@@ -475,9 +475,12 @@ export function OidcSettings({ theme, locale }: PluginSurfaceProps & { locale: s
       <Status key={`status-${settings.revision}`} theme={theme} t={t} version={settings.revision} />
       <Form key={`form-${settings.revision}`} theme={theme} t={t} settings={settings} />
       <Devices theme={theme} t={t} />
-      <Note theme={theme} muted>
-        {t.limits}
-      </Note>
+      {/* Paseo's own sections follow without a gap. */}
+      <View style={{ marginBottom: 24 }}>
+        <Note theme={theme} muted>
+          {t.limits}
+        </Note>
+      </View>
     </View>
   );
 }

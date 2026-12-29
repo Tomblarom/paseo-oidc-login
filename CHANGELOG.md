@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 (not released)
+## 0.1.0 (2026-12-29)
 
 - Sign in through an OpenID Connect provider and enroll a device with a one-time link or QR code.
 - Sign-ins end after a set time; the app offers to sign in again.

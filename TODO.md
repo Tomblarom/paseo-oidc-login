@@ -11,4 +11,5 @@ Maintainer request of 2026-12-29: build a public sign-in plugin for identity pro
 - [x] Automated tests and an end-to-end run on an isolated daemon
 - [x] Independent security review, findings fixed or accepted (see "Accepted gaps" in [docs/design.md](docs/design.md))
 - [ ] Maintainer tests on a phone
-- [ ] Public repository, tagged release, registry submission (each needs the maintainer's approval)
+- [x] Public repository and tagged release
+- [ ] Registry submission and announcement

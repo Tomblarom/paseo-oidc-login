@@ -74,6 +74,8 @@ const en = {
   problem_issuer_missing: "Enter the issuer URL.",
   problem_issuer_invalid: "The issuer URL is not a plain web address.",
   problem_issuer_insecure: "The issuer URL needs https outside this machine.",
+  problem_issuer_shared:
+    "This Microsoft issuer is shared with other organisations, whose group names could match yours. Use your own tenant's issuer: https://login.microsoftonline.com/<tenant ID>/v2.0",
   problem_clientId_missing: "Enter the client ID.",
   problem_secret_missing: "Enter the path of the client secret file.",
   problem_secret_relative: "The path of the secret file must be absolute.",
@@ -178,6 +180,8 @@ const de: Messages = {
   problem_issuer_missing: "Trage die Issuer-URL ein.",
   problem_issuer_invalid: "Die Issuer-URL ist keine einfache Webadresse.",
   problem_issuer_insecure: "Außerhalb dieses Rechners braucht die Issuer-URL https.",
+  problem_issuer_shared:
+    "Diesen Microsoft-Issuer teilen sich viele Organisationen, deren Gruppennamen zu deinen passen können. Nimm den Issuer deines eigenen Tenants: https://login.microsoftonline.com/<Tenant-ID>/v2.0",
   problem_clientId_missing: "Trage die Client-ID ein.",
   problem_secret_missing: "Trage den Pfad der Secret-Datei ein.",
   problem_secret_relative: "Der Pfad der Secret-Datei muss absolut sein.",

@@ -237,3 +237,24 @@ test("RPC names are ones Paseo accepts", () => {
     assert.match(rpc.name, /^[a-z][a-z0-9._-]*$/);
   }
 });
+
+test("shared Microsoft issuers are refused, a tenant's own is not", () => {
+  const codes = (issuer: string) => judgeConfig(testConfig({ issuer })).problems.map((problem) => problem.code);
+  for (const issuer of [
+    "https://login.microsoftonline.com/common/v2.0",
+    "https://login.microsoftonline.com/Organizations/v2.0",
+    "https://LOGIN.microsoftonline.com./consumers/v2.0",
+    "https://login.microsoftonline.com//c%6Fmmon/v2.0",
+    "https://login.microsoftonline.com/common/v2.0/.well-known/openid-configuration",
+    "https://login.microsoftonline.com/9188040d-6c67-4c5b-b112-36a304b66dad/v2.0",
+    "https://login.windows.net/common",
+  ]) {
+    assert.ok(codes(issuer).includes("issuer_shared"), issuer);
+  }
+  for (const issuer of [
+    "https://login.microsoftonline.com/11111111-2222-3333-4444-555555555555/v2.0",
+    "https://id.example.com/common",
+  ]) {
+    assert.ok(!codes(issuer).includes("issuer_shared"), issuer);
+  }
+});

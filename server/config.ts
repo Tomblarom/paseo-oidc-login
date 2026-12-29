@@ -46,6 +46,28 @@ export function parseDaemonAddress(value: string): { host: string; port: number 
   return { host, port };
 }
 
+const MICROSOFT_HOSTS = [
+  "login.microsoftonline.com",
+  "login.microsoftonline.us",
+  "login.partner.microsoftonline.cn",
+  "login.microsoft.com",
+  "login.windows.net",
+  "sts.windows.net",
+];
+/** Not one organisation: any, any organisation, and the one all personal accounts are in. */
+const SHARED_TENANTS = ["common", "organizations", "consumers", "9188040d-6c67-4c5b-b112-36a304b66dad"];
+
+/**
+ * An issuer of Microsoft Entra that others can sign in at with their own directory. `openid-client`
+ * accepts whichever tenant the token names there, and group names say nothing about whose groups
+ * they are.
+ */
+function sharedIssuer(url: URL): boolean {
+  if (!MICROSOFT_HOSTS.includes(url.hostname.replace(/\.$/, ""))) return false;
+  const tenant = url.pathname.split("/").find(Boolean) ?? "";
+  return SHARED_TENANTS.includes(tenant.replace(/%([0-9a-f]{2})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16))).toLowerCase());
+}
+
 /** What the settings alone say. Whether the host is ready for links also depends on Paseo. */
 export function judgeConfig(config: Config): { problems: Problem[]; warnings: Problem[] } {
   const problems: Problem[] = [];
@@ -55,6 +77,7 @@ export function judgeConfig(config: Config): { problems: Problem[]; warnings: Pr
   else if (!publicAddress(config.publicUrl)) problems.push({ code: "publicUrl_invalid" });
   const issuer = parseWebAddress(config.issuer);
   if ("problem" in issuer) problems.push({ code: `issuer_${issuer.problem}` });
+  else if (sharedIssuer(issuer.url)) problems.push({ code: "issuer_shared" });
   if (!config.clientId) problems.push({ code: "clientId_missing" });
   const secret = readSecretFile(config.clientSecretFile);
   if ("problem" in secret) problems.push({ code: secret.problem });

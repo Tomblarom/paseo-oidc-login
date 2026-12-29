@@ -12,4 +12,5 @@
 - Sign-in pages: cookies a neighbouring host name cannot set, the request limit applies before
   anything else, and one confirmation works once.
 - The settings warn when an untrusted proxy forwards requests.
+- Microsoft Entra's shared issuers (`common`, `organizations`, `consumers`) are refused.
 - Settings screen with a connection test and the enrolled devices, in English and German.

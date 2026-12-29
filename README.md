@@ -115,7 +115,9 @@ need: a confidential client using the authorization code flow, the redirect URI
 listing the user's groups, and `auth_time` in the ID token. Use a **stable, generated subject**
 (`sub`), never a user name or e-mail address, which can be changed or given to somebody else. The
 plugin refuses a subject that Paseo would alter: white space around it, a broken character, or more
-than 256 characters.
+than 256 characters. With **Microsoft Entra**, use your own tenant's issuer
+(`https://login.microsoftonline.com/<tenant ID>/v2.0`): `common`, `organizations` and `consumers`
+are refused, because other tenants could send group names like yours. Entra is not tested.
 
 ### 6. Store the client secret in a file
 

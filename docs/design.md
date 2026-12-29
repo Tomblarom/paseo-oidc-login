@@ -42,6 +42,7 @@ The cost: two links of one person cannot be open at once.
 | Links are issued only while access mode is `protected` | A plugin cannot see whether a host password is set, so it cannot accept "open with password" as the plan allows |
 | An `error=` answer from the provider removes nothing | It is not authenticated: anyone holding a renewal address could produce it and sign somebody out |
 | A missing groups claim counts as no group | Failing closed |
+| Microsoft's shared issuers are refused | For them `openid-client` accepts whichever tenant the token names, and group names do not say whose they are |
 | A subject Paseo would alter is refused, not hashed | Paseo trims it and stores UTF-8, so two subjects could name one account. Hashing would hide the person from the owner and change every existing account |
 | Groups, claim name and issuer apply at once | Each sign-in records the mapped groups, claim, issuer and the rights the account was given; all sign-ins of one account carry the newest. A sign-in holds only while the account carries exactly what the settings give now, so an account that cannot be updated is refused |
 | A settings change deletes no device | An owner's mistake has to be reversible. A sign-in that finds no mapped group deletes devices only when the provider no longer lists the groups recorded for the person |
@@ -68,3 +69,8 @@ The cost: two links of one person cannot be open at once.
 In memory: rate-limit entries (10 000), one lock and one binding per person being signed in. On
 disk: sign-ins (5000, dropped 30 days after they ended), pending links (500), tickets and used
 one-time values (5000 each, dropped when they end).
+
+## Accepted gaps
+
+- A known device could take over a sign-in if the newly enrolled one is removed between redeeming and matching while exactly one older device of the same person retries; Paseo would have to name the redeemer to rule it out.
+- Every callback with a valid flow cookie and an invented code causes a metadata and a token request at the provider; only the request limit bounds this.

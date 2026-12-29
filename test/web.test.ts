@@ -271,11 +271,25 @@ test("somebody in no mapped group is turned away and loses their devices", async
   assert.equal(f.fake.accountsById.get(device.accountId)!.devices.length, 0);
 });
 
-test("a mapping removed between sign-in and confirmation counts", async () => {
+test("a mapping removed between sign-in and confirmation counts, and deletes nothing", async () => {
   const f = await setup();
+  const device = await f.enroll("laptop");
   const { user, token } = await f.signIn();
   f.settings.value.groups = [];
   assert.equal((await f.confirm(user, token!)).status, 403);
+  assert.equal(f.fake.invitations.size, 0);
+  assert.equal(f.fake.accountsById.get(device.accountId)!.devices.length, 1);
+});
+
+test("a confirmation from before the issuer or claim name changed is refused", async () => {
+  const f = await setup();
+  for (const change of [{ issuer: "http://127.0.0.1:4/" }, { groupsClaim: "roles" }]) {
+    const before = { ...f.settings.value };
+    const { user, token } = await f.signIn();
+    Object.assign(f.settings.value, change);
+    assert.equal((await f.confirm(user, token!)).status, 400, JSON.stringify(change));
+    Object.assign(f.settings.value, before);
+  }
   f.nothingHappened();
 });
 

@@ -135,19 +135,20 @@ test("a person in no group loses every device and session; others keep theirs", 
   await enroll(f, "alice", "phone");
   const bob = await enroll(f, "bob", "desktop");
   await f.service.enroll(person("alice", f.clock.time));
-  assert.equal(await f.service.remove({ provider: "issuer", subject: "alice" }), true);
+  await f.service.turnAway(person("alice", 0).identity, [], "groups");
   assert.equal(f.fake.invitations.size, 0);
   assert.equal(f.fake.accountsById.get(laptop.accountId)!.devices.length, 0);
   assert.ok(f.fake.events.includes(`ended ${laptop.accountId}`));
   assert.equal((await f.service.gate.admit(laptop)).allow, false);
   assert.equal((await f.service.gate.admit(bob)).allow, true);
-  assert.equal(await f.service.remove({ provider: "issuer", subject: "nobody" }), false);
+  await f.service.turnAway(person("nobody", 0).identity, [], "groups");
 });
 
 test("the same subject at another issuer is another person", async () => {
   const f = fixture();
-  await enroll(f, "alice", "laptop");
-  assert.equal(await f.service.remove({ provider: "other", subject: "alice" }), false);
+  const device = await enroll(f, "alice", "laptop");
+  await f.service.turnAway(person("alice", 0, "other").identity, [], "groups");
+  assert.equal((await f.service.gate.admit(device)).allow, true);
 });
 
 test("renewal is only for the account the device belongs to", async () => {
@@ -242,4 +243,116 @@ test("a sign-out ends what was started before it, also after a reload", async ()
   assert.equal(f.fake.invitations.size, 0);
   f.clock.time += 1;
   await reloaded.enroll(person("alice", f.clock.time));
+});
+
+const mapping = (group: string, ...permissions: string[]) => ({ group, permissions }) as never;
+const permissionsOf = (f: ReturnType<typeof fixture>, accountId: string) =>
+  f.fake.accountsById.get(accountId)!.permissions;
+const allowed = async (f: ReturnType<typeof fixture>, device: { credentialId: string; accountId: string }) =>
+  (await f.service.gate.admit(device)).allow;
+
+test("a changed mapping applies at once, deletes nothing and can be undone", async () => {
+  const f = fixture();
+  const device = await enroll(f, "alice", "laptop");
+  const before = f.settings.value.groups;
+
+  f.settings.value.groups = [mapping("paseo-users", "workspace.read", "workspace.write")];
+  assert.equal(await allowed(f, device), false, "before the account is updated");
+  f.fake.events.length = 0;
+  const applied = f.service.apply();
+  assert.equal(await allowed(f, device), true, "a connection made meanwhile waits");
+  await applied;
+  assert.deepEqual(permissionsOf(f, device.accountId), ["workspace.read", "workspace.write"]);
+  assert.deepEqual(f.fake.events, [`ended ${device.accountId}`]);
+
+  f.settings.value.groups = [mapping("somebody-else", "workspace.read")];
+  await f.service.apply();
+  assert.equal(await allowed(f, device), false);
+  assert.deepEqual(permissionsOf(f, device.accountId), ["daemon.read"]);
+  assert.equal(f.fake.accountsById.get(device.accountId)!.devices.length, 1);
+  assert.equal((await f.service.devices())[0]!.expiresAt, null, "listed as having to sign in again");
+
+  f.settings.value.groups = before;
+  await f.service.apply();
+  assert.equal(await allowed(f, device), true);
+  assert.deepEqual(permissionsOf(f, device.accountId), ["workspace.read"]);
+});
+
+test("another issuer or claim name refuses, until it is set back", async () => {
+  const f = fixture();
+  const device = await enroll(f, "alice", "laptop");
+  const { issuer } = f.settings.value;
+  for (const change of [{ issuer: "http://127.0.0.1:4/" }, { groupsClaim: "roles" }]) {
+    Object.assign(f.settings.value, change);
+    f.fake.events.length = 0;
+    await f.service.apply();
+    assert.equal(await allowed(f, device), false, JSON.stringify(change));
+    assert.deepEqual(f.fake.events, [`ended ${device.accountId}`]);
+    assert.equal(f.fake.accountsById.get(device.accountId)!.devices.length, 1);
+    Object.assign(f.settings.value, { issuer, groupsClaim: "groups" });
+    await f.service.apply();
+    assert.equal(await allowed(f, device), true);
+  }
+});
+
+test("an account that cannot be updated stays refused; the others are updated", async () => {
+  const f = fixture();
+  const alice = await enroll(f, "alice", "laptop");
+  const bob = await enroll(f, "bob", "desktop");
+  f.settings.value.groups = [mapping("paseo-users", "daemon.read")];
+  f.fake.broken.add("alice");
+  f.fake.events.length = 0;
+  await f.service.apply();
+  assert.equal(await allowed(f, alice), false);
+  assert.equal(await allowed(f, bob), true);
+  assert.deepEqual(permissionsOf(f, bob.accountId), ["daemon.read"]);
+  assert.ok(f.fake.events.includes(`ended ${alice.accountId}`));
+  f.fake.broken.clear();
+  await f.service.apply();
+  assert.equal(await allowed(f, alice), true);
+});
+
+test("signing in while the settings are wrong deletes nothing", async () => {
+  const f = fixture();
+  const device = await enroll(f, "alice", "laptop");
+  const before = f.settings.value.groups;
+  const { identity } = person("alice", 0);
+  f.settings.value.groups = [mapping("paseo-userz", "workspace.read")];
+  await f.service.turnAway(identity, ["paseo-users"], "groups");
+  f.settings.value.groups = before;
+  f.settings.value.groupsClaim = "gruops";
+  await f.service.turnAway(identity, [], "gruops");
+  f.settings.value.groupsClaim = "groups";
+  assert.equal(f.fake.accountsById.get(device.accountId)!.devices.length, 1);
+  await f.service.apply();
+  assert.equal(await allowed(f, device), true);
+});
+
+test("an older sign-in cannot give back what a newer one no longer showed", async () => {
+  const f = fixture();
+  f.settings.value.groups = [mapping("paseo-users", "workspace.read"), mapping("admins", "workspace.write")];
+  const enrollWith = async (key: string, groups: string[], permissions: string[]) => {
+    f.clock.time += 1000;
+    const { token } = await f.service.enroll({ ...person("alice", f.clock.time), groups, permissions } as never);
+    const redeemed = f.fake.redeem(token, key)!;
+    f.service.gate.redeemed(redeemed.invitationId);
+    assert.equal(await allowed(f, redeemed), true);
+    return redeemed;
+  };
+  const laptop = await enrollWith("laptop", ["paseo-users", "admins"], ["workspace.read", "workspace.write"]);
+  const phone = await enrollWith("phone", ["paseo-users"], ["workspace.read"]);
+  f.clock.time += 1;
+  await f.service.signOut(phone.credentialId);
+  await f.service.apply();
+  assert.deepEqual(permissionsOf(f, laptop.accountId), ["workspace.read"]);
+  assert.equal(await allowed(f, laptop), true);
+});
+
+test("settings changed while the plugin was stopped are applied at start", async () => {
+  const f = fixture();
+  const device = await enroll(f, "alice", "laptop");
+  f.settings.value.groups = [mapping("paseo-users", "daemon.read")];
+  await f.service.start(Promise.resolve(true));
+  assert.deepEqual(permissionsOf(f, device.accountId), ["daemon.read"]);
+  assert.equal(await allowed(f, device), true);
 });

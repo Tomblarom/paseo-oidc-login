@@ -142,6 +142,13 @@ In Paseo, as the owner: **Plugins → OIDC Login** (allow the plugin in the app 
 
 Only members of a listed group get in. **Everything (owner)** lets members administer the host.
 
+**Changes to the groups, the claim name or the issuer apply at once**, also to people who are signed
+in: their rights are recomputed and their apps reconnect. Somebody left without a listed group, or
+who signed in at another issuer or under another claim name, is refused and has to sign in again.
+No device is deleted because of a settings change, so correcting a mistake restores access. Adding
+a mapping for a group that nobody was recorded in reaches people at their next sign-in. If you move
+to another provider for good, sign out the old devices: people get new accounts there.
+
 Press **Save**, then **Test** under *Connection test*. All five lines should say OK. Send people the
 **Sign-in address** shown at the top.
 

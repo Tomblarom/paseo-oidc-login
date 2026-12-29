@@ -54,11 +54,18 @@ export default async function contribute(server: PluginServerContext) {
     log,
   );
 
+  /** What decides who gets in and with which rights. */
+  const rules = ({ issuer, groupsClaim, groups }: Config) =>
+    JSON.stringify([issuer, groupsClaim, groups]);
+
   const apply = (values: Config) => {
     const shortened = values.lifetimeHours < config.lifetimeHours;
+    const changed = rules(values) !== rules(config);
     config = values;
-    // Open connections carry the end they were admitted with; a shorter lifetime ends them now.
-    if (shortened && started) void service.reconnect().catch(failed);
+    // Open connections carry the rights and the end they were admitted with, so a change closes them.
+    // Not awaited: saving succeeds even if an account cannot be updated, and that one is refused.
+    if (started && changed) void service.apply();
+    if (started && shortened) void service.reconnect().catch(failed);
     return listener.listen(values.listenHost, values.listenPort);
   };
 
@@ -70,7 +77,8 @@ export default async function contribute(server: PluginServerContext) {
   else log("The settings cannot be read. Open the plugin's settings to repair them.");
   started = true;
   // Not awaited: the hooks go live only after this function has returned.
-  void service.start(hooks.whenLive(stopping.signal)).catch(failed);
+  const live = hooks.whenLive(stopping.signal);
+  void service.start(live, { settings: saved.status === "ready" }).catch(failed);
 
   server.handle(statusRpc, (_input, { account }) => {
     requireOwner(account);

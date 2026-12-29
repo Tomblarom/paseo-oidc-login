@@ -151,13 +151,15 @@ test("requests are limited per caller and in total, with bounded memory", () => 
   assert.ok(limit.size <= 3);
 });
 
+const GRANT = { provider: "p", claim: "groups", groups: ["g"], permissions: ["workspace.read"] };
+
 test("state survives, is private, and a damaged file is set aside", () => {
   const directory = join(temporaryDirectory(), "data");
   const logs: string[] = [];
   const time = 1_000_000;
   const first = openState(directory, (line) => logs.push(line), () => time);
   first.update((draft) => {
-    draft.signIns.cred = { accountId: "acc", authAt: time, expiresAt: time + 10 };
+    draft.signIns.cred = { accountId: "acc", authAt: time, expiresAt: time + 10, grant: GRANT };
     draft.used.old = time - 1;
   });
   assert.equal(statSync(directory).mode & 0o777, 0o700);
@@ -196,14 +198,17 @@ test("everything kept has a limit and is cleaned up", () => {
       draft.tickets[`t${index}`] = { credentialId: `c${index}`, accountId: "a", until: time + 1 + index };
     }
     draft.tickets.gone = { credentialId: "c", accountId: "a", until: time };
-    draft.signIns.forgotten = { accountId: "a", authAt: 0, expiresAt: time - 31 * 86_400_000 };
-    draft.signIns.expired = { accountId: "a", authAt: 0, expiresAt: time - 1 };
-    draft.pending.gone = { accountId: "a", authAt: 0, expiresAt: 1, issuedAt: 0, known: [], until: time };
+    const longAgo = time - 31 * 86_400_000;
+    draft.signIns.forgotten = { accountId: "a", authAt: 0, expiresAt: longAgo, grant: GRANT };
+    draft.signIns.expired = { accountId: "a", authAt: 1, expiresAt: time - 1, grant: GRANT };
+    draft.signIns.last = { accountId: "b", authAt: 0, expiresAt: longAgo, grant: GRANT };
+    draft.pending.gone = { accountId: "a", authAt: 0, expiresAt: 1, issuedAt: 0, known: [], until: time, grant: GRANT };
   });
   assert.equal(Object.keys(state.value.tickets).length, LIMITS.tickets);
   assert.equal(state.value.tickets.gone, undefined);
   assert.equal(state.value.tickets.t0, undefined, "the oldest go first");
-  assert.deepEqual(Object.keys(state.value.signIns), ["expired"]);
+  // The newest of an account stays, however old: it records the groups its person was last seen in.
+  assert.deepEqual(Object.keys(state.value.signIns), ["expired", "last"]);
   assert.deepEqual(state.value.pending, {});
 });
 

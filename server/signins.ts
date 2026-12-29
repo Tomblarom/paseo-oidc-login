@@ -1,6 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { Identity } from "./adapter";
-import type { State, StateStore } from "./state";
+import type { GroupMapping, Permission } from "../shared/settings";
+import { permissionsFor } from "./groups";
+import type { Grant, State, StateStore } from "./state";
 
 export const TICKET_TTL_MS = 24 * 60 * 60 * 1000;
 /** A ticket close to its end is replaced, so the button in the app never leads nowhere at once. */
@@ -11,18 +13,57 @@ export const personKey = ({ provider, subject }: Identity) =>
 
 export type Verdict = { valid: true; expiresAt: number } | { valid: false };
 
+/** The settings a sign-in is measured against. */
+export interface Rules {
+  /** The name of the configured issuer. */
+  provider: string;
+  claim: string;
+  mappings: readonly GroupMapping[];
+}
+
+/** What the settings give somebody who signed in like this, or `null` when it is nothing. */
+export function entitled(grant: Grant, rules: Rules): Permission[] | null {
+  if (grant.provider !== rules.provider || grant.claim !== rules.claim) return null;
+  return permissionsFor(grant.groups, rules.mappings)?.permissions ?? null;
+}
+
+export const samePermissions = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((permission) => b.includes(permission));
+
+export function grantOf(state: Readonly<State>, accountId: string): Grant | null {
+  for (const entries of [state.signIns, state.pending]) {
+    for (const entry of Object.values(entries)) {
+      if (entry.accountId === accountId) return entry.grant;
+    }
+  }
+  return null;
+}
+
+/** A newer grant replaces the older one everywhere, so no older copy can give anything back. */
+export function setGrant(state: State, accountId: string, grant: Grant): void {
+  for (const entries of [state.signIns, state.pending]) {
+    for (const entry of Object.values(entries)) {
+      if (entry.accountId === accountId) entry.grant = grant;
+    }
+  }
+}
+
 /**
- * Whether this device's sign-in still holds. A shorter lifetime in the settings applies at once; a
- * longer one only to later sign-ins.
+ * Whether this device's sign-in still holds. The settings apply at once: the account has to carry
+ * exactly what they give now. A shorter lifetime applies at once, a longer one only to later
+ * sign-ins.
  */
 export function judge(
   state: Readonly<State>,
   device: { credentialId: string; accountId: string },
   now: number,
   lifetimeMs: number,
+  rules: Rules,
 ): Verdict {
   const signIn = state.signIns[device.credentialId];
   if (!signIn || signIn.accountId !== device.accountId) return { valid: false };
+  const due = entitled(signIn.grant, rules);
+  if (!due || !samePermissions(due, signIn.grant.permissions)) return { valid: false };
   const expiresAt = Math.min(signIn.expiresAt, signIn.authAt + lifetimeMs);
   return now < expiresAt ? { valid: true, expiresAt } : { valid: false };
 }

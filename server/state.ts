@@ -15,10 +15,25 @@ import { z } from "zod";
 
 const id = z.string().max(128);
 
+/**
+ * What a person's last sign-in showed, and what their account was given for it. Everything one
+ * account has on file carries the same, newest grant.
+ */
+const grant = z.object({
+  provider: id,
+  /** The claim the groups were read from. */
+  claim: z.string().max(100),
+  /** Only the groups that were mapped then. */
+  groups: z.array(z.string().max(256)).max(50),
+  /** As last written to the account. */
+  permissions: z.array(z.string().max(64)).max(32),
+});
+export type Grant = z.infer<typeof grant>;
+
 const stateSchema = z.object({
   version: z.literal(1),
   /** Device (credential ID) to its last sign-in at the provider. */
-  signIns: z.record(id, z.object({ accountId: id, authAt: z.number(), expiresAt: z.number() })),
+  signIns: z.record(id, z.object({ accountId: id, authAt: z.number(), expiresAt: z.number(), grant })),
   /** Invitation ID to the sign-in waiting for the device that redeems it. */
   pending: z.record(
     id,
@@ -29,6 +44,7 @@ const stateSchema = z.object({
       issuedAt: z.number(),
       known: z.array(id),
       until: z.number(),
+      grant,
     }),
   ),
   /** Renewal ticket to the device it renews. */
@@ -63,8 +79,15 @@ function trim<T>(entries: Record<string, T>, limit: number, age: (value: T) => n
 }
 
 export function prune(state: State, now: number): void {
+  // The newest of each account stays: it says which groups its person was last seen in.
+  const newest = new Map<string, number>();
+  for (const { accountId, authAt } of Object.values(state.signIns)) {
+    newest.set(accountId, Math.max(authAt, newest.get(accountId) ?? 0));
+  }
   for (const [key, value] of Object.entries(state.signIns)) {
-    if (value.expiresAt + KEEP_EXPIRED_MS <= now) delete state.signIns[key];
+    if (value.expiresAt + KEEP_EXPIRED_MS <= now && value.authAt < newest.get(value.accountId)!) {
+      delete state.signIns[key];
+    }
   }
   for (const entries of [state.pending, state.tickets] as const) {
     for (const [key, value] of Object.entries(entries)) {

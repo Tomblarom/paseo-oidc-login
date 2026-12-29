@@ -41,7 +41,11 @@ The cost: two links of one person cannot be open at once.
 | --- | --- |
 | Links are issued only while access mode is `protected` | A plugin cannot see whether a host password is set, so it cannot accept "open with password" as the plan allows |
 | An `error=` answer from the provider removes nothing | It is not authenticated: anyone holding a renewal address could produce it and sign somebody out |
-| A missing groups claim counts as no group | Failing closed. A misconfigured claim name therefore removes devices at the next sign-in |
+| A missing groups claim counts as no group | Failing closed |
+| Groups, claim name and issuer apply at once | Each sign-in records the mapped groups, claim, issuer and the rights the account was given; all sign-ins of one account carry the newest. A sign-in holds only while the account carries exactly what the settings give now, so an account that cannot be updated is refused |
+| A settings change deletes no device | An owner's mistake has to be reversible. A sign-in that finds no mapped group deletes devices only when the provider no longer lists the groups recorded for the person |
+| An account left without a mapping is given `daemon.read` | Paseo wants at least one permission. A device let in while the plugin is off then holds no more than that |
+| Unreadable settings refuse every sign-in and change no account | Without them nothing says what is due |
 | Taken out of every group: all devices go at the next sign-in attempt | Nothing tells the plugin earlier without stored refresh tokens, which v0.1 does not keep |
 | Every start closes the connections of all accounts the plugin made: at once, and again when its hooks are live | While a plugin is stopped or replaced, Paseo admits devices without an end and judges only new connections. Hooks go live after the entry has returned and nothing announces it, so the plugin asks for an invitation no host can make and waits to be asked about it (`whenLive`) |
 | A shorter lifetime applies at once, a longer one to later sign-ins only | Never extend what was already granted. Paseo keeps the end an open connection was admitted with, so shortening closes the connections and the apps reconnect |

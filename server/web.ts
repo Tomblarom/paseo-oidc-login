@@ -45,6 +45,7 @@ interface FlowCookie extends FlowSecrets {
 interface Confirmation {
   id: string;
   provider: string;
+  claim: string;
   subject: string;
   label: string;
   groups: string[];
@@ -231,7 +232,7 @@ export function createWebHandler(options: WebOptions) {
       if (service.closedSince(identity, flow.startedAt)) return again(request);
       const granted = permissionsFor(person.groups, config().groups);
       if (!granted) {
-        await service.remove(identity);
+        await service.turnAway(identity, person.groups, settings.groupsClaim);
         return note(request, 403, request.text.noAccessTitle, request.text.noAccessText);
       }
       let question: string[];
@@ -259,6 +260,7 @@ export function createWebHandler(options: WebOptions) {
       const confirmation: Confirmation = {
         id: randomBytes(18).toString("base64url"),
         ...identity,
+        claim: settings.groupsClaim,
         label: person.label,
         groups: granted.matched,
         authAt: person.authAt,
@@ -307,16 +309,24 @@ export function createWebHandler(options: WebOptions) {
     setCookie(request, name, "", 0);
     const current = config();
     const identity = { provider: confirmation.provider, subject: confirmation.subject };
+    // A page from another issuer or claim is from other settings.
+    if (
+      confirmation.provider !== providerName(current.issuer) ||
+      confirmation.claim !== current.groupsClaim
+    ) {
+      return again(request);
+    }
     if (service.closedSince(identity, confirmation.startedAt)) return again(request);
     // The mapping is judged again: it may have changed since the callback.
     const granted = permissionsFor(confirmation.groups, current.groups);
     if (!granted) {
-      await service.remove(identity);
       return note(request, 403, request.text.noAccessTitle, request.text.noAccessText);
     }
     const signIn = {
       identity,
       label: confirmation.label,
+      groups: granted.matched,
+      claim: confirmation.claim,
       permissions: granted.permissions,
       authAt: confirmation.authAt,
       startedAt: confirmation.startedAt,

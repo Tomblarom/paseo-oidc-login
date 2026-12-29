@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { after } from "node:test";
 import type { Host, HostAccount, Identity } from "../server/adapter";
 import { AccountRemovedError } from "../server/adapter";
+import { providerName } from "../server/oidc";
 import { createSignInService, type SignIn } from "../server/service";
 import { openState } from "../server/state";
 import { configSchema, type Config } from "../shared/settings";
@@ -22,6 +23,8 @@ export function fakeHost(now: () => number) {
   const events: string[] = [];
   const fake = {
     protected: true,
+    /** Accounts whose update fails, by subject. */
+    broken: new Set<string>(),
     events,
     accountsById: accounts,
     invitations,
@@ -61,6 +64,7 @@ export function fakeHost(now: () => number) {
     async upsertPerson(identity, label, permissions) {
       let account = [...accounts.values()].find((entry) => same(entry.identity, identity));
       if (account?.removed) throw new AccountRemovedError("removed");
+      if (fake.broken.has(identity.subject)) throw new Error("the host could not write");
       if (!account) {
         account = { id: `acc_${++counter}`, label, identity, devices: [], permissions };
         accounts.set(account.id, account);
@@ -125,9 +129,15 @@ export function fixture(start = Date.UTC(2030, 0, 1)) {
   return { clock, now, directory, logs, log, fake, host, settings, state, service };
 }
 
-export const person = (subject: string, at: number, issuer = "issuer"): SignIn => ({
+export const person = (
+  subject: string,
+  at: number,
+  issuer = providerName(testConfig().issuer),
+): SignIn => ({
   identity: { provider: issuer, subject },
   label: subject,
+  groups: ["paseo-users"],
+  claim: "groups",
   permissions: ["workspace.read"],
   authAt: at,
   startedAt: at,

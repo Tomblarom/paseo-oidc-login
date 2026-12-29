@@ -6,7 +6,7 @@ import { mkdirSync } from "node:fs";
 import { promisify } from "node:util";
 import { openBrowser } from "../browser/browser.mjs";
 import { obtainLink, signIn } from "../browser/signin.mjs";
-import { configure, devDir, env, paseo, rpc } from "../client.mjs";
+import { asOwner, collaborator, configure, devDir, env, paseo, rpc } from "../client.mjs";
 import { closedWithin, expectations, hello, inviteOf, newDevice, short, sleep } from "./client.mjs";
 
 const { expect, note, report } = expectations();
@@ -99,9 +99,65 @@ expect("their unused link, after a reload", short(await hello({ invite })), /ref
 await page.getByRole("button", { name: "Create link" }).click();
 await page.locator("h1", { hasText: "Please start again" }).waitFor({ timeout: 30000 });
 expect("their open confirmation page, after a reload", await page.locator("h1").innerText(), "Please start again");
-expect("a new sign-in afterwards", short(await hello({ device: await enroll("alice", "alice-again") })), "in");
+const again = await enroll("alice", "alice-again");
+const account = (await hello({ device: again })).account;
+expect("a new sign-in afterwards", account?.startsWith("acc_"), true);
 await spare.close();
 await unconfirmed.close();
+
+// The settings apply to people who are signed in, at once, and a mistake can be corrected.
+// Saving returns before the plugin has heard of the change.
+const settings = async (patch = {}) => {
+  // The claim name is not among the dev defaults, so it is put back by hand.
+  await configure({ lifetimeHours: 200, groupsClaim: "groups", ...patch });
+  await sleep(2000);
+};
+const groups = (group, permissions) => ({ groups: [{ group, permissions }] });
+const rights = async () =>
+  (await asOwner((client) => client.listAccessAccounts())).accounts.find((entry) => entry.id === account).permissions.join();
+const listedDevices = async () =>
+  (await rpc("oidc.devices")).devices.filter((entry) => entry.deviceLabel === "alice-again").length;
+const onChange = async (what, patch) => {
+  const open = await hello({ device: again, keep: true });
+  expect(`${what}: connected before`, short(open), "in");
+  await configure({ lifetimeHours: 200, ...patch });
+  expect(`${what}: open connection`, (await closedWithin(open.socket, 15000)) ? "closed" : "still open", "closed");
+  return hello({ device: again });
+};
+await settings();
+const holder = await hello({ password: PASSWORD, keep: true });
+const viewer = ["daemon.read", "workspace.read"];
+expect("mapping reduced: afterwards", short(await onChange("mapping reduced", groups("paseo-users", viewer))), "in");
+expect("mapping reduced: the account's rights", await rights(), viewer.join());
+const everything = ["daemon.read", "daemon.manage", "tunnel.manage", "access.manage", "workspace.read", "workspace.write", "workspace.manage", "automation.manage", "hub.execute"];
+expect("owner mapping added: afterwards", short(await onChange("owner mapping added", groups("paseo-users", everything))), "in");
+expect("owner mapping added: rights", /access\.manage/.test(await rights()), true);
+expect("owner mapping removed: afterwards", short(await onChange("owner mapping removed", groups("paseo-users", collaborator))), "in");
+expect("owner mapping removed: rights", /access\.manage/.test(await rights()), false);
+
+const mistyped = await onChange("group name mistyped", groups("paseo-userz", collaborator));
+expect("group name mistyped: afterwards", short(mistyped), "refused: signin_expired");
+expect("group name mistyped: the account's rights", await rights(), "daemon.read");
+expect("group name mistyped: the device is kept", await listedDevices(), 1);
+const retry = await profile();
+const retried = await retry.newPage();
+await signIn(retried, "alice", mistyped.url);
+expect("signing in while it is mistyped", await retried.locator("h1").innerText(), "No access");
+expect("and still the device is kept", await listedDevices(), 1);
+await retry.close();
+await settings();
+expect("corrected: in again without signing in", short(await hello({ device: again })), "in");
+expect("corrected: the account's rights", await rights(), collaborator.join());
+
+for (const [what, patch] of [["another issuer", { issuer: env("AK_ISSUER") }], ["another claim name", { groupsClaim: "roles" }]]) {
+  expect(`${what}: afterwards`, short(await onChange(what, patch)), "refused: signin_expired");
+  expect(`${what}: the device is kept`, await listedDevices(), 1);
+  await settings();
+  expect(`${what} set back: in again`, short(await hello({ device: again })), "in");
+}
+expect("the owner's connection through all of it", holder.socket.readyState < 2 ? "still open" : "closed", "still open");
+expect("agent", agentStatus(), "running");
+holder.socket.close();
 
 paseo("daemon", "set-password", "--remove");
 await configure({});

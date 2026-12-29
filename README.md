@@ -162,7 +162,9 @@ Press **Save**, then **Test** under *Connection test*. All five lines should say
 the code with the phone app. A link works once and for five minutes, and a newer one replaces it.
 
 **When the sign-in ends.** Press **Sign in** in the app, sign in, check that the page names your
-device, press **Renew sign-in**, then **Retry** in the app. With a workspace open the app shows the
+device, press **Renew sign-in**, then **Retry** in the app. **Renew only if you just pressed Sign in
+on that device yourself:** whoever holds an expired device of yours can send you its renewal address,
+and confirming it renews their device. With a workspace open the app shows the
 button by itself. Otherwise the host is marked **Refused**, and the button is under
 **Settings → your host → Daemon**.
 
@@ -200,9 +202,11 @@ Read this before you rely on it.
   plugin runs again, it closes all such connections and they are judged. While it is off for good,
   sign devices out first, or afterwards with `paseo access ls` and `paseo access revoke cred_…`.
   If you prefer the opposite, `paseo plugin require oidc-login` makes Paseo refuse whenever the
-  plugin fails to answer. Know the price: a broken required plugin then locks out managed devices,
-  and can stop operations for everybody until you run `paseo plugin unrequire oidc-login`
-  (`--offline` if the daemon will not start). Test that before you depend on it.
+  plugin fails to answer. Know the price first: **if the process of a required plugin crashes, Paseo
+  shuts the whole daemon down, with every agent and terminal.** If it then does not start again, run
+  `paseo plugin unrequire oidc-login --offline` and start the daemon. A required plugin that fails to
+  load also locks out managed devices and can stop operations for everybody. Test this before you
+  depend on it.
 - **The host password and invitations made by hand are not covered.** They have no expiry and no
   groups. The plugin does not switch the password off. It does refuse hand-made invitations for the
   accounts it manages.

@@ -4,6 +4,8 @@ Baseline: Paseo 0.23.0 (the release build), web app in Chromium 156, Authentik 2
 
 **Proven** means observed on the running system by a script under `dev/`. **Read** means only read in the source at tag `v0.23.0`.
 
+The scripts and the prototype named here are those of this phase, as in commit `d9a299a`. The product and its own probes have replaced them.
+
 ```bash
 clear
 dev/demo            # the recommended flow in a real browser, then removes what it started

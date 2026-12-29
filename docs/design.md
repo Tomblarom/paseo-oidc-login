@@ -1,0 +1,61 @@
+# Design of v0.1
+
+The five main decisions are under "Design" in [plan.md](plan.md). This page describes the build and
+the smaller decisions, each with its reason.
+
+## Parts
+
+| File | Does |
+| --- | --- |
+| `server/adapter.ts` | Everything that uses Paseo's access interface. The one file to change when that interface changes |
+| `server/service.ts` | Links, renewal, removal, and what the admission hook answers |
+| `server/signins.ts` | When a sign-in holds, renewal tickets, which device redeemed a link |
+| `server/web.ts` | The sign-in pages and their checks |
+| `server/oidc.ts` | What is asked of `openid-client`; no token checks of its own |
+| `server/state.ts` | State on disk: private, atomic, bounded |
+| `client/` | The settings screen |
+
+The protocol is done by [`openid-client`](https://github.com/panva/openid-client) (certified) and
+[`jose`](https://github.com/panva/jose). ID token signatures are verified against the provider's
+keys, not only trusted because TLS delivered the token. Each callback reads the provider's metadata
+anew, so changed keys work at once.
+
+## A sign-in belongs to exactly one device
+
+Paseo does not say which invitation a device redeemed: the admission hook knows the device, the
+invitation events know the invitation, and nothing names both (0.23.0). The strictest safe rule:
+
+- Devices of a plugin-managed account come only from the sign-in page. Hand-made invitations for
+  such an account are refused, both when created and when redeemed.
+- A new link revokes every unused link of that person, so at most one can be redeemed.
+- When the link is issued, the account's devices are noted. After the redemption, the sign-in goes
+  to the one device that is new; or, if none is new, to the only known one used since the link was
+  issued. If that is not unambiguous, nobody gets it and the device signs in again.
+- One change at a time per person.
+
+The cost: two links of one person cannot be open at once.
+
+## Smaller decisions
+
+| Decision | Reason |
+| --- | --- |
+| Links are issued only while access mode is `protected` | A plugin cannot see whether a host password is set, so it cannot accept "open with password" as the plan allows |
+| An `error=` answer from the provider removes nothing | It is not authenticated: anyone holding a renewal address could produce it and sign somebody out |
+| A missing groups claim counts as no group | Failing closed. A misconfigured claim name therefore removes devices at the next sign-in |
+| Taken out of every group: all devices go at the next sign-in attempt | Nothing tells the plugin earlier without stored refresh tokens, which v0.1 does not keep |
+| A shorter lifetime applies at once, a longer one to later sign-ins only | Never extend what was already granted. Paseo keeps the end an open connection was admitted with, so shortening closes the connections and the apps reconnect |
+| One renewal ticket per device, 24 hours | Retries of an expired device must not pile up, and the button must keep working for a while |
+| The ticket is in the address | The app's button can only open an address. It grants nothing without signing in as the device's own account |
+| The plugin's refusal message has one language, set by the owner | The admission hook is not told the app's language. The sign-in pages follow the browser |
+| German settings labels follow that setting too | The 0.23.0 app has no German |
+| `Referrer-Policy: same-origin` | With `no-referrer` browsers send `Origin: null`, and the confirmation form checks the origin |
+| Plain `http` only for loopback, for both the public address and the issuer | Cookies and codes must not travel unprotected |
+| Apps may be given a dial address without TLS, with a warning | Private networks with their own encryption exist |
+| The secret file must be closed to group and others | So `0444` container secrets are refused |
+| Rate limit: 40 requests per caller and minute, 600 in total | A sign-in takes about four |
+
+## Limits of what is kept
+
+In memory: rate-limit entries (10 000), one lock and one binding per person being signed in. On
+disk: sign-ins (5000, dropped 30 days after they ended), pending links (500), tickets and used
+one-time values (5000 each, dropped when they end).

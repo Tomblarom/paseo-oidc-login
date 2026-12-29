@@ -37,12 +37,14 @@ Checked on 2026-12-29: `main` at `affce397b` and all open pull requests. Nothing
 
 | Change | State | Prepare by |
 | --- | --- | --- |
-| Device sign-ins with an expiry. `device_credentials.expires_at` is enforced since 0.23.0 ([#15306](https://github.com/getpaseo/paseo/pull/15306)), nothing writes it yet | announced as "a later patch" | keep the expiry behind the adapter: `limitSignIn(account, device, until)`. Today through `access.admit.before`, later through the native field |
+| Device sign-ins with an expiry. `device_credentials.expires_at` is enforced since 0.23.0 ([#15306](https://github.com/getpaseo/paseo/pull/15306)), nothing writes it yet | announced as "a later patch" | the adapter's `Gate.admit` answers with the end of the sign-in (`server/adapter.ts`). Today it becomes `expiresAt` of `access.admit.before`, later the native field |
 | New hosts start invite-only on the relay (`access-v2` step 3 of 8, [#14224](https://github.com/getpaseo/paseo/pull/14224)) | deferred | never rely on `open` as the starting mode |
 | Session scopes per project or workspace ([#14231](https://github.com/getpaseo/paseo/pull/14231)) | in 0.23.0 | the group mapping accepts an optional scope from the start, not shown in settings in v0.1 |
 | Client plugins ask for confirmed device pairing ([#14365](https://github.com/getpaseo/paseo/pull/14365)) and invitations for saved connections ([#14364](https://github.com/getpaseo/paseo/pull/14364)) | open | keep the hand-over of the invitation behind the adapter |
 | Scoped daemon credentials, changes `auth.ts` and session admission ([#10319](https://github.com/getpaseo/paseo/pull/10319)) | open | re-run `dev/demo --probes` against the release that contains it |
 | Authenticators see the proven device key, or a hook can add an action to a refusal | not proposed yet | would allow a **Sign in** button on first contact |
+| Hooks or events name the invitation a device redeemed | not proposed yet | replaces the matching in `server/signins.ts` (`redeemer`) and allows several open links per person |
+| Plugins can see whether a host password is set | not proposed yet | links could also be issued on an `open` host that has one |
 
 Check these and the open pull requests again before every release.
 

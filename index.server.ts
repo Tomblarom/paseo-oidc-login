@@ -39,6 +39,8 @@ export default async function contribute(server: PluginServerContext) {
     return "secret" in result ? result.secret : null;
   };
 
+  /** The last sender of forwarding headers that was not a trusted proxy. */
+  let forwarder: string | null = null;
   const listener = createListener(
     createWebHandler({
       config: () => config,
@@ -50,6 +52,7 @@ export default async function contribute(server: PluginServerContext) {
       service,
       state,
       log,
+      forwardedByUntrusted: (address) => void (forwarder = address),
     }),
     log,
   );
@@ -82,7 +85,7 @@ export default async function contribute(server: PluginServerContext) {
 
   server.handle(statusRpc, (_input, { account }) => {
     requireOwner(account);
-    return status(config, () => host.isProtected(), listener.failure);
+    return status(config, () => host.isProtected(), listener.failure, forwarder);
   });
   server.handle(connectionTestRpc, async (_input, { account }) => {
     requireOwner(account);

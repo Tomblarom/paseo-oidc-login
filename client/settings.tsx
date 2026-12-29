@@ -62,7 +62,8 @@ function Status({
   const read = useRpc(statusRpc);
   const status = useQuery({ queryKey: ["oidc-status", version], queryFn: () => read({}) });
   const test = useRpc(connectionTestRpc);
-  const run = useMutation({ mutationFn: () => test({}) });
+  // The test sends a request through the proxy, which can change what the status warns about.
+  const run = useMutation({ mutationFn: () => test({}), onSettled: () => void status.refetch() });
   return (
     <SettingsSection title={t.status}>
       <SettingsCard testID="oidc-status">
@@ -104,10 +105,7 @@ function Status({
           label={t.test}
           actionLabel={run.isPending ? t.testRunning : t.testRun}
           disabled={run.isPending}
-          onPress={() => {
-            void status.refetch();
-            run.mutate();
-          }}
+          onPress={() => run.mutate()}
         />
         {run.data ? (
           <View style={styles.box}>

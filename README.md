@@ -98,9 +98,14 @@ server {
 }
 ```
 
+**Always add your proxy to Trusted proxy addresses** in step 7, `127.0.0.1` for the example above.
+Without it everybody behind the proxy counts as one caller for the request limit, and one stranger
+can keep them all from signing in. The settings warn when a proxy that is not listed forwards
+requests.
+
 A separate host name for the sign-in pages works too. If the proxy runs on **another machine**, set
 the plugin's listen address to the host's address on a network only the proxy can use (that leg is
-plain HTTP), add the proxy to **Trusted proxy addresses**, and let Paseo listen there as well.
+plain HTTP), and let Paseo listen there as well.
 
 ### 5. Register the client at your provider
 
@@ -133,7 +138,7 @@ In Paseo, as the owner: **Plugins → OIDC Login** (allow the plugin in the app 
 | Address the apps connect to | `paseo.example.com:443` | none |
 | Apps connect with TLS | on | on |
 | Listen address, port | `127.0.0.1`, `6780` | the same |
-| Trusted proxy addresses | `127.0.0.1` | none |
+| Trusted proxy addresses | `127.0.0.1` | none; set it |
 | Issuer URL, Client ID | from your provider | none |
 | Client secret file | `/home/you/.config/paseo-oidc-login/client-secret` | none |
 | Scopes | `openid profile email` | the same |
@@ -210,6 +215,9 @@ Read this before you rely on it.
 - **The host password and invitations made by hand are not covered.** They have no expiry and no
   groups. The plugin does not switch the password off. It does refuse hand-made invitations for the
   accounts it manages.
+- **The request limit is shared.** A caller gets 40 requests a minute and all callers together 600,
+  so someone with a handful of addresses can keep others from signing in for as long as they keep it
+  up. Devices already signed in are not affected.
 - **A link is a key.** Whoever gets it before you use it is in your account. It is shown once, works
   once and expires after five minutes.
 - **Renewal addresses appear in your proxy's log** if it logs `/signin/`. One only starts a sign-in,

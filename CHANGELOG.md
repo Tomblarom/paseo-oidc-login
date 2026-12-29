@@ -11,4 +11,5 @@
 - A subject that Paseo would alter is refused, so two people cannot end up on one account.
 - Sign-in pages: cookies a neighbouring host name cannot set, the request limit applies before
   anything else, and one confirmation works once.
+- The settings warn when an untrusted proxy forwards requests.
 - Settings screen with a connection test and the enrolled devices, in English and German.

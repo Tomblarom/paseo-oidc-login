@@ -2,6 +2,7 @@
 import type { Problem } from "../shared/contracts";
 import type { Config } from "../shared/settings";
 import { judgeConfig, publicAddress } from "./config";
+import { isListed, proxyList } from "./net";
 import { checkClient, discover, failure, type ProviderSettings } from "./oidc";
 import { HEALTH_ANSWER } from "./web";
 
@@ -14,8 +15,12 @@ export async function status(
   config: Config,
   isProtected: () => Promise<boolean>,
   listenerFailure: string | null,
+  forwarder: string | null = null,
 ) {
   const { problems, warnings } = judgeConfig(config);
+  if (forwarder && !isListed(proxyList(config.trustedProxies).list, forwarder)) {
+    warnings.push({ code: "proxy_untrusted", detail: forwarder });
+  }
   if (listenerFailure) problems.push({ code: "listener_failed", detail: listenerFailure });
   // Open access lets callers without credentials in as the owner; a link would then mean nothing.
   if (!(await isProtected().catch(() => false))) problems.push({ code: "access_open" });

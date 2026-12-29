@@ -96,6 +96,8 @@ const en = {
   warning_listen_network:
     "The plugin listens beyond this machine in plain HTTP. Let only the proxy reach it.",
   warning_owner_mapping: "These groups can administer this host:",
+  warning_proxy_untrusted:
+    "A proxy that is not trusted forwards requests, so everybody behind it shares one request limit. If it is yours, add it to the trusted proxy addresses:",
 };
 
 export type Messages = typeof en;
@@ -199,6 +201,8 @@ const de: Messages = {
   warning_listen_network:
     "Das Plugin lauscht über diesen Rechner hinaus ohne Verschlüsselung. Lass nur den Proxy heran.",
   warning_owner_mapping: "Diese Gruppen können diesen Host verwalten:",
+  warning_proxy_untrusted:
+    "Ein nicht vertrauter Proxy leitet Anfragen weiter, deshalb teilen sich alle dahinter ein Anfragelimit. Ist es deiner, trage ihn bei den vertrauenswürdigen Proxy-Adressen ein:",
 };
 
 export const messages = (language: "en" | "de"): Messages => (language === "de" ? de : en);

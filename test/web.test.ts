@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net";
 import { after, test } from "node:test";
 import { checkClient, discover } from "../server/oidc";
 import type { RateLimits } from "../server/ratelimit";
+import { status } from "../server/status";
 import { createWebHandler } from "../server/web";
 import { startMockProvider } from "../dev/mock-provider.mjs";
 import { fixture } from "./helpers";
@@ -49,7 +50,7 @@ function browser(headers: Record<string, string> = {}) {
   return { jar, send };
 }
 
-async function setup(options: { limits?: RateLimits } = {}) {
+async function setup(options: { limits?: RateLimits; forwardedByUntrusted?: (address: string) => void } = {}) {
   const f = fixture(Date.now());
   const mock = await startMockProvider({ ...CLIENT, slowMs: 3000 });
   const server: Server = createServer();
@@ -456,4 +457,21 @@ test("one confirmation pressed several times at once works once", async () => {
   };
   const answers = await Promise.all([1, 2, 3].map(() => f.confirm(user, token!)));
   assert.deepEqual(answers.map((answer) => answer.status).sort(), [200, 400, 400]);
+});
+
+test("forwarding headers from an untrusted address are reported for the settings", async () => {
+  const seen: string[] = [];
+  const f = await setup({ forwardedByUntrusted: (address) => seen.push(address) });
+  const health = (headers: Record<string, string>) => browser(headers).send(`${f.base}/health`);
+  await health({});
+  assert.deepEqual(seen, []);
+  await health({ "x-forwarded-for": "198.51.100.7" });
+  assert.deepEqual(seen, ["127.0.0.1"]);
+  const warnings = async () =>
+    (await status(f.settings.value, async () => true, null, seen[0])).warnings.map((w) => `${w.code} ${w.detail}`);
+  assert.ok((await warnings()).includes("proxy_untrusted 127.0.0.1"));
+  f.settings.value.trustedProxies = ["127.0.0.1"];
+  assert.ok(!(await warnings()).some((entry) => entry.startsWith("proxy_untrusted")));
+  await health({ "x-forwarded-for": "198.51.100.7" });
+  assert.equal(seen.length, 1);
 });

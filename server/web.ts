@@ -6,7 +6,7 @@ import { PLUGIN_ID, type Config } from "../shared/settings";
 import { inviteLink } from "./adapter";
 import { parseDaemonAddress, publicAddress } from "./config";
 import { permissionsFor } from "./groups";
-import { clientAddress, proxyList, rateKey } from "./net";
+import { clientAddress, isListed, plainAddress, proxyList, rateKey } from "./net";
 import {
   authorizationUrl,
   discover,
@@ -64,6 +64,8 @@ export interface WebOptions {
   log: (message: string) => void;
   now?: () => number;
   limits?: RateLimits;
+  /** Told who sent forwarding headers without being a trusted proxy, for the settings screen. */
+  forwardedByUntrusted?: (address: string) => void;
   /** How long one request to the provider may take; only tests shorten it. */
   providerTimeoutSeconds?: number;
 }
@@ -376,8 +378,10 @@ export function createWebHandler(options: WebOptions) {
       const current = config();
       const trusted = proxyList(current.trustedProxies).list;
       const forwarded = raw.headers["x-forwarded-for"];
+      const remote = plainAddress(raw.socket.remoteAddress ?? "");
+      if (forwarded && !isListed(trusted, remote)) options.forwardedByUntrusted?.(remote);
       const caller = clientAddress(
-        raw.socket.remoteAddress ?? "",
+        remote,
         Array.isArray(forwarded) ? forwarded.join(",") : forwarded,
         trusted,
       );

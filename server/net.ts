@@ -34,7 +34,7 @@ export function proxyList(entries: readonly string[]): { list: BlockList; invali
   return { list, invalid };
 }
 
-const contains = (list: BlockList, address: string) => {
+export const isListed = (list: BlockList, address: string) => {
   const plain = plainAddress(address);
   return isIP(plain) !== 0 && list.check(plain, isIPv6(plain) ? "ipv6" : "ipv4");
 };
@@ -49,13 +49,13 @@ export function clientAddress(
   trusted: BlockList,
 ): string {
   let current = plainAddress(remote);
-  if (!forwardedFor || !contains(trusted, current)) return current;
+  if (!forwardedFor || !isListed(trusted, current)) return current;
   const chain = forwardedFor.split(",").map((part) => plainAddress(part.trim()));
   for (let index = chain.length - 1; index >= 0; index--) {
     const next = chain[index]!;
     if (!isIP(next)) break;
     current = next;
-    if (!contains(trusted, current)) break;
+    if (!isListed(trusted, current)) break;
   }
   return current;
 }

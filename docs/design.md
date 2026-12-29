@@ -60,7 +60,8 @@ The cost: two links of one person cannot be open at once.
 | Plain `http` only for loopback, for both the public address and the issuer | Cookies and codes must not travel unprotected |
 | Apps may be given a dial address without TLS, with a warning | Private networks with their own encryption exist |
 | The secret file must be closed to group and others | So `0444` container secrets are refused |
-| Rate limit: 40 requests per caller and minute, 600 in total | A sign-in takes about four |
+| Rate limit: 40 requests per caller and minute, 600 in total, no separate share for sign-ins under way | A sign-in takes about four. That a few addresses can use up the total is a documented limit |
+| The settings warn about forwarding headers from an address that is not a trusted proxy | Without the setting everybody behind the proxy is one caller |
 
 ## Limits of what is kept
 

@@ -1,0 +1,41 @@
+# Disposable Authentik. Host networking, every listener bound to loopback.
+x-authentik: &authentik
+  network_mode: host
+  image: ghcr.io/goauthentik/server:2026.11.1@sha256:14657b22a2a406c7f33bf4884c6bef5ae69ac328fd9e8df183adccd9b28f1c9d
+  env_file: "${STATE_DIR:?}/provider.env"
+  volumes:
+    - ./blueprint.yaml:/blueprints/paseo-fixture.yaml:ro
+services:
+  db:
+    network_mode: host
+    image: postgres:16.14-alpine@sha256:57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777
+    command: ["postgres", "-c", "listen_addresses=127.0.0.1", "-c", "port=${PG_PORT:?}"]
+    environment:
+      POSTGRES_USER: fixture
+      POSTGRES_PASSWORD: fixture
+      POSTGRES_DB: authentik
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-p", "${PG_PORT:?}", "-U", "fixture"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+    volumes:
+      - database:/var/lib/postgresql/data
+  server:
+    <<: *authentik
+    command: server
+    depends_on:
+      db:
+        condition: service_healthy
+  worker:
+    <<: *authentik
+    command: worker
+    environment:
+      AUTHENTIK_LISTEN__HTTP: "127.0.0.1:49284"
+      AUTHENTIK_LISTEN__HTTPS: "127.0.0.1:49285"
+      AUTHENTIK_LISTEN__METRICS: "127.0.0.1:49286"
+    depends_on:
+      db:
+        condition: service_healthy
+volumes:
+  database:

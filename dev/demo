@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# One command: disposable provider + isolated daemon + throwaway plugin + browser run.
+#   dev/demo            end-to-end run, then everything it started is removed
+#   dev/demo --probes   the same, followed by every experiment in dev/probes
+#   dev/demo --keep     end-to-end run, leave daemon and provider running
+#   dev/demo down       remove what --keep left running
+set +x
+set -euo pipefail
+. "$(dirname -- "$0")/env.sh"
+evidence="$CACHE_DIR/evidence"
+
+down() {
+  [[ -f "$STATE_DIR/paseo/daemon/config.json" ]] && "$DEV_DIR/paseo" daemon stop >/dev/null 2>&1 || true
+  "$DEV_DIR/provider/provider" purge
+  rm -rf -- "$STATE_DIR"
+}
+
+mode=${1:-run}
+case "$mode" in
+  down) down; echo "Removed."; exit ;;
+  run | --keep | --probes) ;;
+  *) echo "Usage: $0 [--probes | --keep | down]" >&2; exit 2 ;;
+esac
+
+for tool in paseo node npm docker jq curl openssl ss unshare script; do
+  command -v "$tool" >/dev/null || { echo "Missing: $tool" >&2; exit 2; }
+done
+[[ $(paseo --version) == 0.23.* ]] || { echo "Paseo 0.23.x is required." >&2; exit 2; }
+[[ -x ${CHROMIUM:-/usr/bin/chromium} ]] || { echo "Set CHROMIUM to a Chromium binary." >&2; exit 2; }
+if [[ ! -d "$CACHE_DIR/tools/node_modules/playwright-core" ]]; then
+  mkdir -p "$CACHE_DIR/tools"
+  npm install --prefix "$CACHE_DIR/tools" --silent --no-audit --no-fund playwright-core@1.66.1
+fi
+
+[[ $mode == --keep ]] || trap down EXIT
+rm -rf -- "$evidence"
+mkdir -p "$evidence"
+"$DEV_DIR/provider/provider" up
+
+fresh_daemon() {
+  [[ -f "$STATE_DIR/paseo/daemon/config.json" ]] && "$DEV_DIR/paseo" daemon stop >/dev/null 2>&1 || true
+  "$DEV_DIR/init"
+}
+
+fresh_daemon
+status=0
+node "$DEV_DIR/browser/e2e.mjs" || status=$?
+cp -r "$STATE_DIR/evidence/." "$evidence/" 2>/dev/null || true
+[[ $status == 0 ]] || { echo "Failed. See $evidence." >&2; exit "$status"; }
+
+if [[ $mode == --probes ]]; then
+  export OIDC_DEV_MOCK=1
+  for probe in probes/matrix probes/host probes/recover probes/attacks probes/escalate browser/ui-probes; do
+    echo "== $probe"
+    fresh_daemon >/dev/null
+    node "$DEV_DIR/$probe.mjs" 2>"$evidence/${probe##*/}.err" | tee "$evidence/${probe##*/}.txt" || { echo "$probe failed" >&2; status=1; }
+  done
+  cp -r "$STATE_DIR/evidence/." "$evidence/" 2>/dev/null || true
+fi
+
+echo "Evidence: $evidence"
+[[ $mode != --keep ]] || echo "Open http://127.0.0.1:$DAEMON_PORT/ and http://127.0.0.1:$SIGNIN_PORT/ ; users alice, bob, carol; password in $STATE_DIR/provider.env. Remove with: dev/demo down"
+exit "$status"

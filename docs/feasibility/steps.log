@@ -1,0 +1,8 @@
+2026-12-29T14:08:51.554Z 1. Refused: the host answers auth_required and the app shows its welcome screen.
+2026-12-29T14:08:56.496Z 2. Signed in at the provider; the sign-in page shows a one-time link.
+2026-12-29T14:09:06.870Z 3. Let in: the app redeemed the link with a key it generated itself.
+2026-12-29T14:09:10.357Z 4. Reloaded: connected again with the device key, nothing was asked.
+2026-12-29T14:09:37.232Z 5. Expired: the host closed the connection and refuses with a Sign in button.
+2026-12-29T14:09:42.489Z 6. Signed in again at the provider (it asked for the password) and confirmed this device.
+2026-12-29T14:09:44.363Z 7. Let in again with the same device key; no new link.
+2026-12-29T14:09:44.689Z (The app also probed ws://localhost:6767/ws by itself; the test browser blocks that port.)

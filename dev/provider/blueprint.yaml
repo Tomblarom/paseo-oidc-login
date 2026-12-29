@@ -1,0 +1,37 @@
+# Sample data only. Passwords and the client secret come from the generated provider.env.
+version: 1
+metadata:
+  name: Paseo sign-in fixture
+entries:
+  - model: authentik_core.group
+    id: group
+    identifiers: {name: paseo-users}
+  - model: authentik_core.user
+    identifiers: {username: alice}
+    attrs: {name: Alice Example, email: alice@example.com, password: !Env FIXTURE_USER_PASSWORD, groups: [!KeyOf group]}
+  - model: authentik_core.user
+    identifiers: {username: bob}
+    attrs: {name: Bob Example, email: bob@example.com, password: !Env FIXTURE_USER_PASSWORD}
+  - model: authentik_core.user
+    identifiers: {username: carol}
+    attrs: {name: Carol Example, email: carol@example.com, password: !Env FIXTURE_USER_PASSWORD, groups: [!KeyOf group]}
+  - model: authentik_providers_oauth2.oauth2provider
+    id: provider
+    identifiers: {name: Paseo fixture}
+    attrs:
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+      client_type: confidential
+      client_id: paseo-fixture
+      client_secret: !Env FIXTURE_CLIENT_SECRET
+      redirect_uris: [{matching_mode: strict, url: "http://127.0.0.1:46743/callback"}]
+      grant_types: ["authorization_code"]
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
+      include_claims_in_id_token: true
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, openid]]
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, profile]]
+        - !Find [authentik_providers_oauth2.scopemapping, [scope_name, email]]
+  - model: authentik_core.application
+    identifiers: {slug: paseo}
+    attrs: {name: Paseo, provider: !KeyOf provider}

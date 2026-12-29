@@ -13,6 +13,8 @@ Baseline: Paseo 0.23.0. Status of each claim: **read** = found in the 0.23.0 sou
 
 ## Design to prove
 
+**Phase 0 result:** steps 1 and 5 exclude each other, because an authenticator cannot see the device key, and the fallback fails for the same reason. [feasibility.md](feasibility.md) has the evidence and the recommended flow. The design decision is open.
+
 The connection data an authenticator sees contains a client-chosen `clientId`, but no proven device key. Letting a device in because "somebody signed in for this `clientId`" would make that ID a password. Preferred flow instead:
 
 1. The app connects without a valid sign-in. The authenticator answers with a challenge and an `open_url` action to the plugin's sign-in page.
@@ -23,17 +25,19 @@ The connection data an authenticator sees contains a client-chosen `clientId`, b
 
 Fallback if a step turns out to be impossible: a one-time code that the app shows and the person confirms on the sign-in page. Document why.
 
-## Phase 0: prove before building (all open)
+## Phase 0: prove before building (answered in [feasibility.md](feasibility.md))
 
-- [ ] Can a plugin create an invitation through `paseo.access`, and with which permission? What exactly does the invitation link look like, and does it open the web, desktop and mobile app?
-- [ ] Does redeeming it while a host is already saved, but refused, repair that host instead of adding a second one?
-- [ ] What does `access.admit.before` know about the device (`credentialId`)? Is it stable across reconnects?
-- [ ] What happens with a host password set, and with access control `open` or `protected`? Who becomes what?
-- [ ] Is the plugin called for the bundled web UI's static files? They must load before sign-in.
-- [ ] How does a plugin serve its callback page? No HTTP route in the plugin API was found, so expect an own listener on loopback behind the reader's reverse proxy.
-- [ ] What happens to CLI, agents' own MCP access, schedules and push notifications on a protected host?
+- [x] Can a plugin create an invitation through `paseo.access`, and with which permission? What exactly does the invitation link look like, and does it open the web, desktop and mobile app?
+- [x] Does redeeming it while a host is already saved, but refused, repair that host instead of adding a second one?
+- [x] What does `access.admit.before` know about the device (`credentialId`)? Is it stable across reconnects?
+- [x] What happens with a host password set, and with access control `open` or `protected`? Who becomes what?
+- [x] Is the plugin called for the bundled web UI's static files? They must load before sign-in.
+- [x] How does a plugin serve its callback page? No HTTP route in the plugin API was found, so expect an own listener on loopback behind the reader's reverse proxy.
+- [x] What happens to CLI, agents' own MCP access, schedules and push notifications on a protected host?
 
 ## Expected upstream changes
+
+Checked on 2026-12-29: `main` at `affce397b` and all open pull requests. Nothing on `main` after 0.23.0 touches the access module, the plugin access API, invitation links or refusal handling.
 
 | Change | State | Prepare by |
 | --- | --- | --- |
@@ -41,6 +45,8 @@ Fallback if a step turns out to be impossible: a one-time code that the app show
 | New hosts start invite-only on the relay (`access-v2` step 3 of 8, [#14224](https://github.com/getpaseo/paseo/pull/14224)) | deferred | never rely on `open` as the starting mode |
 | Session scopes per project or workspace ([#14231](https://github.com/getpaseo/paseo/pull/14231)) | in 0.23.0 | the group mapping accepts an optional scope from the start, not shown in settings in v0.1 |
 | Client plugins ask for confirmed device pairing ([#14365](https://github.com/getpaseo/paseo/pull/14365)) and invitations for saved connections ([#14364](https://github.com/getpaseo/paseo/pull/14364)) | open | keep the hand-over of the invitation behind the adapter |
+| Scoped daemon credentials, changes `auth.ts` and session admission ([#10319](https://github.com/getpaseo/paseo/pull/10319)) | open | re-run `dev/demo --probes` against the release that contains it |
+| Authenticators see the proven device key, or a hook can add an action to a refusal | not proposed yet | would allow a **Sign in** button on first contact |
 
 Check these and the open pull requests again before every release.
 

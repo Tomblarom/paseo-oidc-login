@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# The Paseo CLI, pinned to the disposable daemon. It never reaches the daemon of the current user.
+set +x
+set -euo pipefail
+. "$(dirname -- "$0")/env.sh"
+home="$STATE_DIR/paseo/daemon"
+user_home="$STATE_DIR/paseo/home"
+listen="127.0.0.1:$DAEMON_PORT"
+
+[[ -f "$home/config.json" ]] || { echo "Run dev/demo --keep first." >&2; exit 2; }
+jq -e --arg listen "$listen" '.daemon.listen == $listen and .daemon.relay.enabled == false' \
+  "$home/config.json" >/dev/null
+for arg; do
+  case "$arg" in --home*|--host*|--hub*|--port*|--relay*) echo "Not allowed here: $arg" >&2; exit 2;; esac
+done
+cli=$(command -v paseo)
+# `--home` is an option of the subcommands, so it goes last.
+# OIDC_DEV_MOCK=1 on `daemon start` enables Paseo's built-in mock agent provider for the probes.
+extra=()
+[[ ${OIDC_DEV_MOCK:-} != 1 ]] || extra+=(PASEO_NODE_ENV=development)
+command=(env -i HOME="$user_home" USER="$(id -un)" PATH="$PATH" "${extra[@]}" "$cli" "$@" --home "$home")
+# The daemon reports the machine's name to every app. A private UTS namespace keeps the real one
+# out of the screenshots.
+if [[ "${1:-} ${2:-}" == "daemon start" ]]; then
+  exec unshare --user --map-current-user --uts --keep-caps \
+    sh -c 'hostname paseo-demo && exec "$@"' sh "${command[@]}"
+fi
+exec "${command[@]}"

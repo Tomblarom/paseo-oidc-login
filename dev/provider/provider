@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+set +x
+set -euo pipefail
+. "$(dirname -- "$0")/../env.sh"
+mkdir -p "$STATE_DIR"
+project="paseo-oidc-fixture-$(printf '%s' "$STATE_DIR" | sha256sum | cut -c1-12)"
+compose=(docker --host unix:///var/run/docker.sock compose --env-file /dev/null
+  --project-name "$project" --file "$DEV_DIR/provider/compose.yaml")
+
+secrets() {
+  [[ -f "$STATE_DIR/provider.env" ]] && return
+  {
+    printf 'AUTHENTIK_SECRET_KEY=%s\n' "$(openssl rand -hex 48)"
+    printf 'FIXTURE_CLIENT_SECRET=%s\n' "$(openssl rand -hex 32)"
+    printf 'FIXTURE_USER_PASSWORD=%s\n' "$(openssl rand -hex 12)"
+    cat <<ENV
+AUTHENTIK_POSTGRESQL__HOST=127.0.0.1
+AUTHENTIK_POSTGRESQL__PORT=$PG_PORT
+AUTHENTIK_POSTGRESQL__USER=fixture
+AUTHENTIK_POSTGRESQL__PASSWORD=fixture
+AUTHENTIK_POSTGRESQL__NAME=authentik
+AUTHENTIK_LISTEN__HTTP=127.0.0.1:$AK_HTTP_PORT
+AUTHENTIK_LISTEN__HTTPS=127.0.0.1:49282
+AUTHENTIK_LISTEN__METRICS=127.0.0.1:49283
+AUTHENTIK_ERROR_REPORTING__ENABLED=false
+AUTHENTIK_DISABLE_UPDATE_CHECK=true
+AUTHENTIK_DISABLE_STARTUP_ANALYTICS=true
+AUTHENTIK_AVATARS=initials
+AUTHENTIK_LOG_LEVEL=warning
+ENV
+  } > "$STATE_DIR/provider.env"
+}
+
+case "${1:-}" in
+  up)
+    secrets
+    "${compose[@]}" up -d --quiet-pull 2>&1 | grep -v '^ ' || true
+    for ((attempt = 0; attempt < 180; attempt++)); do
+      if curl -q --noproxy '*' --max-time 3 -fsS "http://127.0.0.1:$AK_HTTP_PORT/-/health/ready/" -o /dev/null 2>/dev/null; then
+        if curl -q --noproxy '*' --max-time 3 -fsS "${ISSUER}.well-known/openid-configuration" -o /dev/null 2>/dev/null; then
+          echo "Disposable provider is ready."
+          exit 0
+        fi
+        "${compose[@]}" exec -T worker ak apply_blueprint paseo-fixture.yaml >/dev/null 2>&1 || true
+      fi
+      sleep 4
+    done
+    echo "The provider did not become ready." >&2
+    exit 1
+    ;;
+  stop) "${compose[@]}" stop >/dev/null 2>&1 ;;
+  purge) [[ -f "$STATE_DIR/provider.env" ]] && "${compose[@]}" down --volumes >/dev/null 2>&1 || true ;;
+  compose) shift; "${compose[@]}" "$@" ;;
+  *) echo "Usage: $0 up|stop|purge" >&2; exit 2 ;;
+esac

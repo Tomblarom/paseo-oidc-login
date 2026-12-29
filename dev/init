@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Writes the disposable daemon home, starts it, installs the throwaway plugin and turns access
+# control on. Needs the provider secrets from provider/provider.
+set +x
+set -euo pipefail
+. "$(dirname -- "$0")/env.sh"
+home="$STATE_DIR/paseo/daemon"
+user_home="$STATE_DIR/paseo/home"
+
+[[ -z "$(ss -ltnH "sport = :$DAEMON_PORT")" ]] || { echo "Port $DAEMON_PORT is in use." >&2; exit 2; }
+[[ -z "$(ss -ltnH "sport = :$SIGNIN_PORT")" ]] || { echo "Port $SIGNIN_PORT is in use." >&2; exit 2; }
+rm -rf -- "$STATE_DIR/paseo" "$STATE_DIR/plugin"
+mkdir -p "$home" "$user_home"
+cp -r "$DEV_DIR/plugin" "$STATE_DIR/plugin"
+
+cat > "$home/config.json" <<JSON
+{
+  "pluginsEnabled": true,
+  "daemon": { "listen": "127.0.0.1:$DAEMON_PORT", "relay": { "enabled": false }, "mcp": { "injectIntoAgents": true } },
+  "features": { "webUi": { "enabled": true }, "dictation": { "enabled": false }, "voiceMode": { "enabled": false } }
+}
+JSON
+secret=$(sed -n 's/^FIXTURE_CLIENT_SECRET=//p' "$STATE_DIR/provider.env")
+jq -n --arg issuer "$ISSUER" --arg secret "$secret" --arg daemon "127.0.0.1:$DAEMON_PORT" \
+  --argjson port "$SIGNIN_PORT" --argjson ttl "${OIDC_DEV_TTL:-40}" '{
+    issuer: $issuer, clientId: "paseo-fixture", clientSecret: $secret, group: "paseo-users",
+    port: $port, daemon: $daemon, ttlSeconds: $ttl, inviteTtlSeconds: 300,
+    hook: "enforce", authenticator: "off", maxAge: 1 }' > "$user_home/oidc-fixture.json"
+
+"$DEV_DIR/paseo" daemon start --timeout 60 >/dev/null
+"$DEV_DIR/paseo" plugin install "$STATE_DIR/plugin" >/dev/null
+"$DEV_DIR/paseo" access enable >/dev/null
+for ((i = 0; i < 30; i++)); do
+  grep -q listener.ready "$user_home/oidc-fixture.log" 2>/dev/null && break
+  sleep 1
+done
+grep -q listener.ready "$user_home/oidc-fixture.log" || { echo "The plugin listener did not start." >&2; exit 1; }
+echo "Disposable daemon is ready on 127.0.0.1:$DAEMON_PORT, sign-in page on 127.0.0.1:$SIGNIN_PORT."

@@ -77,5 +77,7 @@ one-time values (5000 each, dropped when they end).
 
 ## Accepted gaps
 
+- If Paseo fails to list the accounts four times in a row (about 21 seconds), a settings change or a start closes nobody's connections. New connections are judged correctly; the log names the failure.
+- If the clock is set back right after a sign-out, that sign-out no longer counts, and a confirmation page still open from before works until it expires. Otherwise a wrong clock could lock a person out.
 - A known device could take over a sign-in if the newly enrolled one is removed between redeeming and matching while exactly one older device of the same person retries; Paseo would have to name the redeemer to rule it out.
 - Every callback with a valid flow cookie and an invented code causes a metadata and a token request at the provider; only the request limit bounds this.

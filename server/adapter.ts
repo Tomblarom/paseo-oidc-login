@@ -2,7 +2,6 @@
  * Everything that depends on Paseo's access interface. When that interface changes, this is the file
  * to replace; docs/plan.md lists the announced changes.
  */
-import type { PaseoApi } from "@getpaseo/client";
 import type { PluginAccount, PluginServerContext } from "@getpaseo/plugin/server";
 import { PLUGIN_ID, type Permission } from "../shared/settings";
 
@@ -54,7 +53,8 @@ function markOf(metadata: unknown): Identity | null {
     : null;
 }
 
-export function hostAccess(paseo: PaseoApi): Host {
+// Taken from the plugin context: an installed plugin has no `@getpaseo/client` of its own.
+export function hostAccess(paseo: PluginServerContext["paseo"]): Host {
   return {
     async isProtected() {
       return (await paseo.access.status()).policy.mode === "protected";

@@ -55,7 +55,7 @@ export const devicesRpc = defineRpc({
 });
 
 export const signOutRpc = defineRpc({
-  name: "oidc.signOut",
+  name: "oidc.sign-out",
   permissions: [...permissions],
   input: z.object({ credentialId: z.string().max(100) }),
   output: z.object({ signedOut: z.boolean() }),

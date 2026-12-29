@@ -1,16 +1,22 @@
-// Signs in on the sign-in page and returns the one-time invitation link it shows.
-import { readFileSync } from "node:fs";
-import { stateDir } from "../probes/client.mjs";
+// The sign-in pages as a person uses them.
+import { env } from "../client.mjs";
 import { signInAtProvider } from "./provider.mjs";
 
-export const signInPage = "http://127.0.0.1:46743/";
-export const password = () =>
-  readFileSync(`${stateDir}/provider.env`, "utf8").match(/^FIXTURE_USER_PASSWORD=(.*)$/m)[1];
+export const signInPage = () => `${env("PUBLIC_URL")}/`;
 
+/** From the sign-in page to the page after the provider, not yet confirmed. */
+export async function signIn(page, user, start = signInPage()) {
+  await page.goto(start);
+  // A renewal address goes to the provider at once; the start page has a button.
+  if (start === signInPage()) await page.getByRole("link", { name: "Sign in" }).click();
+  await signInAtProvider(page, user);
+  await page.waitForURL((url) => url.pathname.endsWith("/callback"), { timeout: 45000 });
+  await page.locator("h1").waitFor();
+}
+
+/** Signs in, confirms and returns the one-time link. */
 export async function obtainLink(page, user = "alice") {
-  await page.goto(signInPage);
-  await page.getByRole("link", { name: "Sign in with your provider" }).click();
-  await signInAtProvider(page, { user, password: password() });
+  await signIn(page, user);
   await page.getByRole("button", { name: "Create link" }).click();
-  return page.locator("#link").inputValue();
+  return page.locator("#link").innerText();
 }

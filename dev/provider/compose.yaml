@@ -1,4 +1,4 @@
-# Disposable Authentik. Host networking, every listener bound to loopback.
+# Disposable providers and the TLS proxy. Host networking, every listener bound to loopback.
 x-authentik: &authentik
   network_mode: host
   image: ghcr.io/goauthentik/server:2026.11.1@sha256:14657b22a2a406c7f33bf4884c6bef5ae69ac328fd9e8df183adccd9b28f1c9d
@@ -37,5 +37,25 @@ services:
     depends_on:
       db:
         condition: service_healthy
+  keycloak:
+    network_mode: host
+    image: quay.io/keycloak/keycloak:26.8.4@sha256:d6fa62cdbf02f731d58ecc23d26dc90d3696a7bd839d6452189ad19b454bb165
+    command:
+      - start-dev
+      - --import-realm
+      - --http-host=127.0.0.1
+      - --http-port=${KC_HTTP_PORT:?}
+      - --hostname=https://localhost:${KC_TLS_PORT:?}
+      - --proxy-headers=xforwarded
+      - --cache=local
+    env_file: "${STATE_DIR:?}/provider.env"
+    volumes:
+      - "${STATE_DIR:?}/realm.json:/opt/keycloak/data/import/realm.json:ro"
+  proxy:
+    network_mode: host
+    image: nginx:1.28.3-alpine
+    volumes:
+      - ../proxy/nginx.conf:/etc/nginx/nginx.conf:ro
+      - "${STATE_DIR:?}/tls:/etc/nginx/tls:ro"
 volumes:
   database:

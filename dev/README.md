@@ -1,27 +1,30 @@
-# Phase 0 experiments
+# Dev environment
 
-Disposable test environment and experiments behind [docs/feasibility.md](../docs/feasibility.md). Nothing here is product code, and the throwaway plugin must never be installed on a host that matters.
+One command runs the whole flow against throwaway parts, all listening on loopback:
 
-```bash
+```sh
 clear
-dev/demo            # end-to-end run in a real browser, then removes what it started
-dev/demo --probes   # the same, followed by every experiment
-dev/demo --keep     # leave daemon and provider running
-dev/demo down       # remove what --keep left running
+dev/demo            # browser run against Authentik and Keycloak, then everything is removed
+dev/demo --probes   # the same, then every probe and the settings screen
+dev/demo --keep     # leave it running; remove with `dev/demo down`
 ```
 
-Screenshots and logs go to `~/.cache/paseo-oidc-login/evidence`.
+It needs Linux with the Paseo 0.23 CLI, Node 22.19+, Docker with Compose, Chromium, `jq`, `curl`,
+`openssl`, `git` and `unshare`. The first run downloads the container images and `playwright-core`.
+The daemon has its own home under `~/.cache/paseo-oidc-login`; the daemon of the current user is
+never touched, and the test browser blocks port 6767.
 
-**Needs:** Linux, Docker with Compose, Paseo 0.23.x, Node, Chromium at `/usr/bin/chromium` (or `CHROMIUM`), `jq`, `openssl`, `ss`, `script`, unprivileged user namespaces. `playwright-core` is installed into the cache folder on first use.
-
-**Isolation:** own `PASEO_HOME` and `HOME` under the cache folder, daemon on `127.0.0.1:46741`, sign-in page on `46743`, Authentik on `49281`, all on loopback. `dev/paseo` is the only way these scripts call the CLI for that daemon. The stock web app probes `localhost:6767` when its host refuses it, so the test browser blocks that port; keep that if you write new browser scripts, and do not open the test web app in your everyday browser on a machine that runs a real daemon.
-
-| File | What it is |
+| Part | What it is |
 | --- | --- |
-| `demo` | the one command |
-| `init` | disposable daemon home, plugin install, access `protected` |
-| `paseo` | CLI pinned to that daemon, started under the host name `paseo-demo` |
-| `provider/` | Authentik and Postgres with sample users alice, bob (not in the group) and carol; generated passwords |
-| `plugin/` | throwaway plugin: sign-in page, admission hook, switches to break it on purpose |
-| `browser/` | `e2e.mjs` (the recommended flow), `ui-probes.mjs` (repair, password host, Add host) |
-| `probes/` | `matrix`, `host` (CLI, agent MCP, schedules), `recover`, `attacks`, `escalate` |
+| `provider/` | Authentik, Keycloak and an nginx TLS proxy, with sample users `alice`, `bob` (in no group) and `carol` |
+| `proxy/nginx.conf` | `/signin/` goes to the plugin, everything else to the daemon |
+| `init` | Disposable daemon; installs the plugin from a Git snapshot of the working tree |
+| `browser/e2e.mjs` | Sign in, redeem, reload, expiry, sign in again, sign out |
+| `browser/settings.mjs` | Settings screen as owner and not, both languages, phone width |
+| `probes/attacks.mjs` | Replayed, stolen and forged requests; secrets in logs |
+| `probes/devices.mjs` | Several devices at once, rate limit, forged forwarding headers |
+| `probes/lifecycle.mjs` | Plugin disabled, reloaded or broken, restarts, provider down, group removed, damaged state |
+| `probes/apps.mjs` | The Paseo CLI redeeming the link |
+| `mock-provider.mjs` | A provider that misbehaves on request; used by `npm test` |
+
+Screenshots and the output of every run are kept in `~/.cache/paseo-oidc-login/evidence`.

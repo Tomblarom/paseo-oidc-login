@@ -204,6 +204,8 @@ export async function checkClient(
   const callback = new URL(redirectUri);
   callback.searchParams.set("code", "connection-test");
   callback.searchParams.set("state", "connection-test");
+  // Providers that announce it name themselves in every answer, and the library insists.
+  callback.searchParams.set("iss", configuration.serverMetadata().issuer);
   try {
     await client.authorizationCodeGrant(configuration, callback, {
       pkceCodeVerifier: client.randomPKCECodeVerifier(),

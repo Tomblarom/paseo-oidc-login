@@ -1,4 +1,0 @@
-{
-  "id": "oidc-phase0",
-  "requirements": { "paseo": ">=0.23.0" }
-}

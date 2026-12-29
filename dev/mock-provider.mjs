@@ -115,6 +115,7 @@ export async function startMockProvider({ port = 0, clientId, clientSecret, slow
         subject_types_supported: ["public"],
         id_token_signing_alg_values_supported: ["RS256"],
         code_challenge_methods_supported: ["S256"],
+        authorization_response_iss_parameter_supported: true,
         token_endpoint_auth_methods_supported: ["client_secret_basic"],
       });
     }
@@ -129,6 +130,7 @@ export async function startMockProvider({ port = 0, clientId, clientSecret, slow
       const back = new URL(url.searchParams.get("redirect_uri"));
       back.searchParams.set("code", code);
       back.searchParams.set("state", url.searchParams.get("state"));
+      back.searchParams.set("iss", mock.issuer);
       response.writeHead(302, { location: back.href });
       return response.end();
     }

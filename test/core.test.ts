@@ -15,6 +15,7 @@ import { seal, unseal } from "../server/seal";
 import { LIMITS, openState } from "../server/state";
 import { pageLanguage, texts } from "../server/texts";
 import { PERMISSIONS, ROLE_PERMISSIONS, roleOf } from "../shared/settings";
+import { connectionTestRpc, devicesRpc, signOutRpc, statusRpc } from "../shared/contracts";
 import { temporaryDirectory, testConfig } from "./helpers";
 
 test("the permission list and the collaborator role match Paseo's", () => {
@@ -224,4 +225,10 @@ test("pages speak the browser's language", () => {
   assert.equal(pageLanguage("fr"), "en");
   assert.equal(pageLanguage(undefined), "en");
   assert.deepEqual(Object.keys(texts("de")), Object.keys(texts("en")));
+});
+
+test("RPC names are ones Paseo accepts", () => {
+  for (const rpc of [statusRpc, connectionTestRpc, devicesRpc, signOutRpc]) {
+    assert.match(rpc.name, /^[a-z][a-z0-9._-]*$/);
+  }
 });

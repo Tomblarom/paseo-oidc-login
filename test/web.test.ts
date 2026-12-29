@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createServer, request as httpRequest, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, test } from "node:test";
+import { checkClient, discover } from "../server/oidc";
 import type { RateLimits } from "../server/ratelimit";
 import { createWebHandler } from "../server/web";
 import { startMockProvider } from "../dev/mock-provider.mjs";
@@ -335,4 +336,13 @@ test("a caller over the limit waits; forged forwarding headers do not help", asy
   // Behind a trusted proxy, its callers are told apart.
   f.settings.value.trustedProxies = ["127.0.0.1"];
   assert.equal((await from("198.51.100.99")).status, 200);
+});
+
+test("the connection test tells a good client secret from a bad one", async () => {
+  const f = await setup();
+  const settings = { ...f.settings.value, clientSecret: CLIENT.clientSecret };
+  const check = async (clientSecret: string) =>
+    (await checkClient(await discover({ ...settings, clientSecret }), `${f.base}/callback`)).accepted;
+  assert.equal(await check(CLIENT.clientSecret), true);
+  assert.equal(await check("wrong"), false);
 });

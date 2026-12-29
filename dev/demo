@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# One command: disposable provider + isolated daemon + throwaway plugin + browser run.
-#   dev/demo            end-to-end run, then everything it started is removed
-#   dev/demo --probes   the same, followed by every experiment in dev/probes
-#   dev/demo --keep     end-to-end run, leave daemon and provider running
+# One command: disposable providers and TLS proxy, an isolated daemon with the plugin installed
+# from Git, and the browser run against Authentik and Keycloak.
+#   dev/demo            the browser run, then everything it started is removed
+#   dev/demo --probes   the same, followed by every probe in dev/probes and the settings screen
+#   dev/demo --keep     the browser run, then leave daemon and providers running
 #   dev/demo down       remove what --keep left running
 set +x
 set -euo pipefail
@@ -22,11 +23,12 @@ case "$mode" in
   *) echo "Usage: $0 [--probes | --keep | down]" >&2; exit 2 ;;
 esac
 
-for tool in paseo node npm docker jq curl openssl ss unshare script; do
+for tool in paseo node npm git docker jq curl openssl ss unshare script tar; do
   command -v "$tool" >/dev/null || { echo "Missing: $tool" >&2; exit 2; }
 done
 [[ $(paseo --version) == 0.23.* ]] || { echo "Paseo 0.23.x is required." >&2; exit 2; }
 [[ -x ${CHROMIUM:-/usr/bin/chromium} ]] || { echo "Set CHROMIUM to a Chromium binary." >&2; exit 2; }
+[[ -d "$REPO_DIR/node_modules" ]] || npm ci --prefix "$REPO_DIR" --silent --no-audit --no-fund
 if [[ ! -d "$CACHE_DIR/tools/node_modules/playwright-core" ]]; then
   mkdir -p "$CACHE_DIR/tools"
   npm install --prefix "$CACHE_DIR/tools" --silent --no-audit --no-fund playwright-core@1.66.1
@@ -36,28 +38,38 @@ fi
 rm -rf -- "$evidence"
 mkdir -p "$evidence"
 "$DEV_DIR/provider/provider" up
+export NODE_EXTRA_CA_CERTS="$CA_FILE"
 
 fresh_daemon() {
   [[ -f "$STATE_DIR/paseo/daemon/config.json" ]] && "$DEV_DIR/paseo" daemon stop >/dev/null 2>&1 || true
-  "$DEV_DIR/init"
+  "$DEV_DIR/init" >/dev/null 2>"$evidence/init.log" || { cat "$evidence/init.log" >&2; return 1; }
 }
 
-fresh_daemon
 status=0
-node "$DEV_DIR/browser/e2e.mjs" || status=$?
-cp -r "$STATE_DIR/evidence/." "$evidence/" 2>/dev/null || true
-[[ $status == 0 ]] || { echo "Failed. See $evidence." >&2; exit "$status"; }
+# run <provider> <script> <name>: a fresh daemon, the script, its output kept as evidence.
+run() {
+  echo "== $3"
+  export OIDC_DEV_PROVIDER=$1
+  fresh_daemon
+  node "$DEV_DIR/$2" 2>"$evidence/$3.err" | tee "$evidence/$3.txt" || { echo "$3 failed, see $evidence/$3.err" >&2; status=1; }
+}
+
+for provider in authentik keycloak; do
+  run "$provider" browser/e2e.mjs "browser-run-$provider"
+done
 
 if [[ $mode == --probes ]]; then
+  run authentik probes/attacks.mjs attacks-authentik
+  run keycloak probes/attacks.mjs attacks-keycloak
+  run keycloak probes/devices.mjs devices
+  run keycloak browser/settings.mjs settings-screen
+  run authentik probes/apps.mjs apps
   export OIDC_DEV_MOCK=1
-  for probe in probes/matrix probes/host probes/recover probes/attacks probes/escalate browser/ui-probes; do
-    echo "== $probe"
-    fresh_daemon >/dev/null
-    node "$DEV_DIR/$probe.mjs" 2>"$evidence/${probe##*/}.err" | tee "$evidence/${probe##*/}.txt" || { echo "$probe failed" >&2; status=1; }
-  done
-  cp -r "$STATE_DIR/evidence/." "$evidence/" 2>/dev/null || true
+  run keycloak probes/lifecycle.mjs lifecycle
+  unset OIDC_DEV_MOCK
 fi
 
+cp -r "$STATE_DIR/evidence/." "$evidence/" 2>/dev/null || true
 echo "Evidence: $evidence"
-[[ $mode != --keep ]] || echo "Open http://127.0.0.1:$DAEMON_PORT/ and http://127.0.0.1:$SIGNIN_PORT/ ; users alice, bob, carol; password in $STATE_DIR/provider.env. Remove with: dev/demo down"
+[[ $mode != --keep ]] || echo "Sign-in page $PUBLIC_URL/, web app https://localhost:$PROXY_PORT/ ; users alice, bob, carol; password in $STATE_DIR/provider.env. Remove with: dev/demo down"
 exit "$status"

@@ -1,25 +1,11 @@
-// A bare Paseo client: one hello, optionally signed with a device key, over WebSocket. It shows
+// A bare Paseo client for the probes: one hello, signed with a device key, over WebSocket. It shows
 // exactly what the daemon answers, without any app logic in between.
-import { execFileSync } from "node:child_process";
 import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
-import { readFileSync, realpathSync } from "node:fs";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { buildDeviceAuthTranscript } from "@getpaseo/client";
+import { env, paseo } from "../client.mjs";
 
-const cliRoot = resolve(dirname(realpathSync(execFileSync("which", ["paseo"], { encoding: "utf8" }).trim())), "..");
-const { buildDeviceAuthTranscript } = await import(
-  `${cliRoot}/node_modules/@getpaseo/protocol/dist/device-auth-transcript.js`
-);
-
-export const stateDir = process.env.STATE_DIR ?? `${process.env.HOME}/.cache/paseo-oidc-login/fixture`;
-const here = dirname(fileURLToPath(import.meta.url));
-export const paseo = (...args) =>
-  execFileSync(`${here}/../paseo`, args, { encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] });
-export const pluginLog = () =>
-  readFileSync(`${stateDir}/paseo/home/oidc-fixture.log`, "utf8")
-    .split("\n")
-    .filter(Boolean)
-    .map((line) => JSON.parse(line));
+export const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+export const daemonUrl = () => `wss://localhost:${env("PROXY_PORT")}/ws`;
 
 export function newDevice() {
   const { publicKey, privateKey } = generateKeyPairSync("ed25519");
@@ -30,8 +16,8 @@ export function newDevice() {
   };
 }
 
-/** `device` signs the challenge; `keyless` sends no device key at all. */
-export function hello({ device = newDevice(), keyless = false, password, invite, keep = false, url = "ws://127.0.0.1:46741/ws", timeout = 8000 } = {}) {
+/** `keyless` sends no device key at all; `keep` leaves an admitted connection open. */
+export function hello({ device = newDevice(), keyless = false, password, invite, keep = false, url = daemonUrl(), timeout = 45000 } = {}) {
   return new Promise((done) => {
     const socket = new WebSocket(url);
     const finish = (result) => {
@@ -49,7 +35,7 @@ export function hello({ device = newDevice(), keyless = false, password, invite,
           protocolVersion: 1,
           capabilities: { hello_rejection: true, evolvable_hello_rejection: true, device_auth: true, keeps_host_password: true },
           ...(password === undefined ? {} : { auth: { kind: "password", password } }),
-          ...(keyless ? {} : { device: { alg: "ed25519", publicKeyB64: device.publicKeyB64, label: "Probe" } }),
+          ...(keyless ? {} : { device: { alg: "ed25519", publicKeyB64: device.publicKeyB64, label: device.label ?? "Probe" } }),
           ...(invite ? { invite } : {}),
         }),
       );
@@ -70,20 +56,50 @@ export function hello({ device = newDevice(), keyless = false, password, invite,
           }),
         );
       } else if (frame.type === "hello.rejected") {
-        finish({ outcome: "rejected", reason: frame.reason, accepts: frame.accepts, message: frame.message, action: frame.action?.type, url: frame.action?.url });
+        finish({ outcome: "rejected", reason: frame.reason, message: frame.message, url: frame.action?.url });
       } else if (frame.message?.payload?.status === "server_info") {
         const info = frame.message.payload;
-        finish({ outcome: "admitted", account: info.currentAccount?.id, permissions: info.currentAccount?.permissions?.length ?? info.permissions?.length });
+        finish({ outcome: "admitted", account: info.currentAccount?.id });
       }
     };
     socket.onclose = (event) => finish({ outcome: "closed", code: event.code, reason: event.reason });
   });
 }
 
-/** A single-use invite for a new collaborator, created by the owner over the local socket. */
-export function manualInvite(name) {
-  const out = JSON.parse(paseo("access", "invite", "--account", name, "--json"));
-  const token = JSON.stringify(out).match(/paseo_inv_[A-Za-z0-9_-]+/)?.[0];
+/** One word for what happened. */
+export const short = (result) =>
+  result.outcome === "admitted"
+    ? result.account === "owner" ? "owner in" : "in"
+    : result.outcome === "rejected"
+      ? `refused: ${result.reason}`
+      : result.outcome;
+
+export const inviteOf = (link) => new URL(link).searchParams.get("invite");
+
+/** An invitation the owner makes by hand over the local socket. */
+export function manualInvite(...args) {
+  const out = paseo("access", "invite", ...args, "--json");
+  const token = out.match(/paseo_inv_[A-Za-z0-9_-]+/)?.[0];
   if (!token) throw new Error("no invite token in CLI output");
   return token;
+}
+
+/** Collects what was seen next to what has to be seen; `report` fails the run on any difference. */
+export function expectations() {
+  const results = [];
+  return {
+    expect(what, seen, wanted) {
+      const ok = wanted instanceof RegExp ? wanted.test(String(seen)) : seen === wanted;
+      results.push(ok);
+      console.log(`${ok ? "ok  " : "FAIL"} ${what}: ${seen}${ok ? "" : ` (wanted ${wanted})`}`);
+    },
+    note(what, seen) {
+      console.log(`note ${what}: ${seen}`);
+    },
+    report() {
+      const failed = results.filter((ok) => !ok).length;
+      console.log(`${results.length - failed} of ${results.length} expectations met.`);
+      process.exit(failed ? 1 : 0);
+    },
+  };
 }

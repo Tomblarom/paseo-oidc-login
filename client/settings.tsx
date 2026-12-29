@@ -370,25 +370,27 @@ function Form({
           />
         </SettingsCard>
       </SettingsSection>
-      <SettingsCard testID="oidc-save">
-        <SettingsAction
-          label={t.saved}
-          actionLabel={t.save}
-          disabled={disabled}
-          onPress={() => void settings.save(draft.values, draft.revision)}
-        />
-        <SettingsAction
-          label=""
-          actionLabel={t.discard}
-          disabled={disabled}
-          onPress={() => renew(draftOf(settings.values, settings.revision))}
-        />
-        {settings.saveError ? (
-          <SettingsRow label={settings.saveError}>
-            <View />
-          </SettingsRow>
-        ) : null}
-      </SettingsCard>
+      <View style={{ marginBottom: 24 }}>
+        <SettingsCard testID="oidc-save">
+          <SettingsAction
+            label={t.saved}
+            actionLabel={t.save}
+            disabled={disabled}
+            onPress={() => void settings.save(draft.values, draft.revision)}
+          />
+          <SettingsAction
+            label=""
+            actionLabel={t.discard}
+            disabled={disabled}
+            onPress={() => renew(draftOf(settings.values, settings.revision))}
+          />
+          {settings.saveError ? (
+            <SettingsRow label={settings.saveError}>
+              <View />
+            </SettingsRow>
+          ) : null}
+        </SettingsCard>
+      </View>
     </View>
   );
 }
@@ -434,7 +436,7 @@ function Devices({ theme, t }: { theme: Theme; t: Messages }) {
           />
         ))}
         <SettingsAction
-          label={t.devices}
+          label=""
           actionLabel={t.reload}
           onPress={() => void devices.refetch()}
         />
@@ -469,7 +471,8 @@ export function OidcSettings({ theme, locale }: PluginSurfaceProps & { locale: s
   }
   return (
     <View>
-      <Status theme={theme} t={t} version={settings.revision} />
+      {/* Keyed, so a connection test never stays next to settings it did not test. */}
+      <Status key={settings.revision} theme={theme} t={t} version={settings.revision} />
       <Form key={settings.revision} theme={theme} t={t} settings={settings} />
       <Devices theme={theme} t={t} />
       <Note theme={theme} muted>

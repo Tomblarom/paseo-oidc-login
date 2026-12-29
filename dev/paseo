@@ -18,7 +18,7 @@ cli=$(command -v paseo)
 # OIDC_DEV_MOCK=1 on `daemon start` enables Paseo's built-in mock agent provider for the probes.
 extra=()
 [[ ${OIDC_DEV_MOCK:-} != 1 ]] || extra+=(PASEO_NODE_ENV=development)
-command=(env -i HOME="$user_home" USER="$(id -un)" PATH="$PATH" "${extra[@]}" "$cli" "$@" --home "$home")
+command=(env -i HOME="$user_home" USER="$(id -un)" PATH="$PATH" NODE_EXTRA_CA_CERTS="$CA_FILE" "${extra[@]}" "$cli" "$@" --home "$home")
 # The daemon reports the machine's name to every app. A private UTS namespace keeps the real one
 # out of the screenshots.
 if [[ "${1:-} ${2:-}" == "daemon start" ]]; then

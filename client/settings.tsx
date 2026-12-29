@@ -472,8 +472,8 @@ export function OidcSettings({ theme, locale }: PluginSurfaceProps & { locale: s
   return (
     <View>
       {/* Keyed, so a connection test never stays next to settings it did not test. */}
-      <Status key={settings.revision} theme={theme} t={t} version={settings.revision} />
-      <Form key={settings.revision} theme={theme} t={t} settings={settings} />
+      <Status key={`status-${settings.revision}`} theme={theme} t={t} version={settings.revision} />
+      <Form key={`form-${settings.revision}`} theme={theme} t={t} settings={settings} />
       <Devices theme={theme} t={t} />
       <Note theme={theme} muted>
         {t.limits}

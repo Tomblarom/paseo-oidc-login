@@ -239,6 +239,15 @@ export function createSignInService({ host, state, config, log, now = Date.now }
       });
     },
 
+    /**
+     * Closes the connections of everybody with a sign-in, so that the host judges them again. Their
+     * apps reconnect by themselves; agents keep running.
+     */
+    async reconnect(): Promise<void> {
+      const accounts = new Set(Object.values(state.value.signIns).map((entry) => entry.accountId));
+      for (const accountId of accounts) await host.endSessions(accountId);
+    },
+
     async devices(through: Host = host): Promise<Device[]> {
       const signIns = state.value.signIns;
       return (await through.accounts()).flatMap((account) =>

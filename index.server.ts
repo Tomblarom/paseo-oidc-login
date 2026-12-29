@@ -52,7 +52,13 @@ export default async function contribute(server: PluginServerContext) {
   );
 
   const apply = (values: Config) => {
+    const shortened = values.lifetimeHours < config.lifetimeHours;
     config = values;
+    // Open connections carry the end they were admitted with; a shorter lifetime ends them now.
+    // At start `config` still holds the default, so this can also run once without need.
+    if (shortened) {
+      void service.reconnect().catch((error) => log(`Reconnecting devices failed: ${error.name}`));
+    }
     return listener.listen(values.listenHost, values.listenPort);
   };
 

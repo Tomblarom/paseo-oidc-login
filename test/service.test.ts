@@ -194,3 +194,13 @@ test("a failure while judging refuses instead of throwing", async () => {
   f.state.update = broken;
   assert.equal(verdict.allow, false);
 });
+
+test("after a shorter lifetime, everybody with a sign-in is judged again", async () => {
+  const f = fixture();
+  const alice = await enroll(f, "alice", "laptop");
+  await enroll(f, "alice", "phone");
+  const bob = await enroll(f, "bob", "desktop");
+  f.fake.events.length = 0;
+  await f.service.reconnect();
+  assert.deepEqual(f.fake.events.sort(), [`ended ${alice.accountId}`, `ended ${bob.accountId}`].sort());
+});

@@ -62,6 +62,7 @@ await days.fill("3");
 await owner.getByText("Save", { exact: true }).click();
 await owner.waitForTimeout(2000);
 expect("saved lifetime in hours", (await rpc("settings.config.read")).values.lifetimeHours, 72);
+expect("one status block and one device list after saving", `${await owner.getByTestId("oidc-status").count()} ${await owner.getByTestId("oidc-devices").count()} ${await owner.getByTestId("oidc-save").count()}`, "1 1 1");
 
 await owner.getByTestId("oidc-devices").getByText("Sign out", { exact: true }).click();
 await owner.getByTestId("oidc-devices").getByText("No device is enrolled through this plugin.").waitFor({ timeout: 30000 });

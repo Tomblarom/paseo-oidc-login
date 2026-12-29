@@ -17,6 +17,8 @@ Tested with authentik 2026.11. Menu names can differ in other versions. Replace
      *Logout URI* below it).
    - **Signing Key:** keep a certificate selected, for example *authentik Self-signed Certificate*.
      **Without one, authentik signs with the client secret, which the plugin refuses.**
+   - **Advanced protocol settings → Subject mode:** keep **Based on the User's hashed ID**. The
+     subject identifies the person; a user name or e-mail address can change or be reused.
    - **Advanced protocol settings → Scopes:** `openid`, `profile` and `email`, which are
      preselected. The default `profile` mapping sends the group names as `groups`.
 5. Bindings are optional. Binding the group to the application additionally stops others at

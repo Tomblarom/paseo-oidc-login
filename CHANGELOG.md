@@ -8,4 +8,5 @@
 - Every start of the plugin reconnects enrolled devices, so none stays in from the time it was off.
 - Signing somebody out also ends their unused link and whatever sign-in they had begun.
 - Changes to the group mapping, claim name or issuer apply at once, without deleting devices.
+- A subject that Paseo would alter is refused, so two people cannot end up on one account.
 - Settings screen with a connection test and the enrolled devices, in English and German.

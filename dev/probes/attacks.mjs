@@ -2,7 +2,7 @@
 import { openBrowser } from "../browser/browser.mjs";
 import { password, signInAtProvider } from "../browser/provider.mjs";
 import { obtainLink, signIn, signInPage } from "../browser/signin.mjs";
-import { configure, env, pluginLog, rpc } from "../client.mjs";
+import { asOwner, configure, env, pluginLog, rpc } from "../client.mjs";
 import { expectations, hello, inviteOf, manualInvite, newDevice, short, sleep } from "./client.mjs";
 import { readFileSync } from "node:fs";
 
@@ -82,12 +82,34 @@ expect("expired device", short(refused), "refused: signin_expired");
 const again = new Set([refused.url]);
 for (let attempt = 0; attempt < 5; attempt++) again.add((await hello({ device })).url);
 expect("renewal addresses after six attempts", again.size, 1);
-expect("renewal address is on the public sign-in address", refused.url, new RegExp(`^${env("PUBLIC_URL")}/renew\\?t=`));
+// Without its ticket: these lines are kept as evidence.
+expect("renewal address is on the public sign-in address", refused.url.split("?")[0], `${env("PUBLIC_URL")}/renew`);
 page = await fresh();
 await signIn(page, "carol", refused.url);
 expect("renewal address finished by another account", await heading(page), "Not renewed");
 expect("device still refused afterwards", short(await hello({ device })), "refused: signin_expired");
 expect("renewal address with a made-up ticket", (await request("renew?t=made-up")).status(), 404);
+
+// What the host does with a subject. The plugin refuses exactly the ones it would change
+// (`keptByHost` in server/adapter.ts); this fails if a release behaves differently.
+await asOwner(async (client) => {
+  const accountFor = async (subject) => {
+    try {
+      const request = { provider: "host-check", subject, label: "Subject", permissions: ["daemon.read"] };
+      return (await client.upsertExternalAccessAccount(request)).account.id;
+    } catch {
+      return "refused";
+    }
+  };
+  const plain = await accountFor("sam");
+  for (const [what, subject] of [["a space after it", "sam "], ["a byte order mark", "sam\uFEFF"], ["a hard space before it", "\u00a0sam"]]) {
+    expect(`the host merges a subject with ${what}`, (await accountFor(subject)) === plain, true);
+  }
+  expect("the host merges two halves of a character", (await accountFor("sam\uD800")) === (await accountFor("sam\uD801")), true);
+  expect("the host keeps upper and lower case apart", (await accountFor("Sam")) === plain, false);
+  expect("the host keeps 256 characters", (await accountFor("s".repeat(256))) === "refused", false);
+  expect("the host refuses 257 characters", await accountFor("s".repeat(257)), "refused");
+});
 
 // Nothing secret in what the plugin writes or returns.
 const secret = readFileSync(`${env("STATE_DIR")}/client-secret`, "utf8").trim();

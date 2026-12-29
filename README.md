@@ -107,7 +107,10 @@ plain HTTP), add the proxy to **Trusted proxy addresses**, and let Paseo listen 
 Follow [Authentik](docs/setup-authentik.md) or [Keycloak](docs/setup-keycloak.md). Other providers
 need: a confidential client using the authorization code flow, the redirect URI
 `https://paseo.example.com/signin/callback`, ID tokens signed with an asymmetric key, a claim
-listing the user's groups, and `auth_time` in the ID token.
+listing the user's groups, and `auth_time` in the ID token. Use a **stable, generated subject**
+(`sub`), never a user name or e-mail address, which can be changed or given to somebody else. The
+plugin refuses a subject that Paseo would alter: white space around it, a broken character, or more
+than 256 characters.
 
 ### 6. Store the client secret in a file
 

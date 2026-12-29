@@ -14,6 +14,17 @@ export interface Identity {
   subject: string;
 }
 
+/**
+ * Whether Paseo keeps this subject as it is. It trims it and stores text as UTF-8, so a subject with
+ * white space around it, or with half a character, would land on somebody else's account. Beyond 256
+ * characters it refuses. Case is kept. Observed with 0.23.0; dev/probes/attacks.mjs checks it.
+ */
+export const keptByHost = (subject: string) =>
+  subject !== "" &&
+  subject === subject.trim() &&
+  !/\p{Surrogate}/u.test(subject) &&
+  [...subject].length <= 256;
+
 export interface HostDevice {
   id: string;
   label: string;

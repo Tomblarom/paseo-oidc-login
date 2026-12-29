@@ -42,6 +42,7 @@ The cost: two links of one person cannot be open at once.
 | Links are issued only while access mode is `protected` | A plugin cannot see whether a host password is set, so it cannot accept "open with password" as the plan allows |
 | An `error=` answer from the provider removes nothing | It is not authenticated: anyone holding a renewal address could produce it and sign somebody out |
 | A missing groups claim counts as no group | Failing closed |
+| A subject Paseo would alter is refused, not hashed | Paseo trims it and stores UTF-8, so two subjects could name one account. Hashing would hide the person from the owner and change every existing account |
 | Groups, claim name and issuer apply at once | Each sign-in records the mapped groups, claim, issuer and the rights the account was given; all sign-ins of one account carry the newest. A sign-in holds only while the account carries exactly what the settings give now, so an account that cannot be updated is refused |
 | A settings change deletes no device | An owner's mistake has to be reversible. A sign-in that finds no mapped group deletes devices only when the provider no longer lists the groups recorded for the person |
 | An account left without a mapping is given `daemon.read` | Paseo wants at least one permission. A device let in while the plugin is off then holds no more than that |

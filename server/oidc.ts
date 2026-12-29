@@ -5,6 +5,7 @@
 import { createHash } from "node:crypto";
 import * as client from "openid-client";
 import { PLUGIN_ID, type Config } from "../shared/settings";
+import { keptByHost } from "./adapter";
 import { groupNames } from "./groups";
 
 export const REQUEST_TIMEOUT_S = 10;
@@ -157,6 +158,10 @@ export async function signedInPerson(
       idTokenExpected: true,
     });
     const claims = tokens.claims()!;
+    // Never rewritten or hashed: who the person is must be exactly what the provider says.
+    if (!keptByHost(claims.sub)) {
+      throw new ProviderFailure("invalid", "the host would change this subject");
+    }
     let authAt = now;
     if (settings.requireFreshLogin) {
       const authTime = claims.auth_time;

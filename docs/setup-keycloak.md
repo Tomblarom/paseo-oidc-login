@@ -26,6 +26,9 @@ In the plugin's settings:
 | Groups claim | `groups` |
 | Groups | `paseo-users` |
 
+**Leave the subject (`sub`) as Keycloak sends it**, the user's generated ID. Do not map a user name
+or e-mail address onto it: the subject identifies the person, and those can change or be reused.
+
 Passkeys and a second factor are part of the realm's authentication flow; the plugin needs nothing
 for them. With **The provider must ask again each time** on, Keycloak asks again even while you are
 still signed in there.

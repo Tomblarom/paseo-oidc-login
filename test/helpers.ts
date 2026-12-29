@@ -56,7 +56,9 @@ export function fakeHost(now: () => number) {
       account.devices = [];
     },
   };
-  const same = (a: Identity, b: Identity) => a.provider === b.provider && a.subject === b.subject;
+  // Paseo trims the subject before it looks the account up.
+  const same = (a: Identity, b: Identity) =>
+    a.provider === b.provider && a.subject.trim() === b.subject.trim();
   const host: Host = {
     isProtected: async () => fake.protected,
     accounts: async () =>

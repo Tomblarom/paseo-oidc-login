@@ -392,3 +392,20 @@ test("a removal ends a confirmation left open, also before the first device", as
   assert.equal((await f.confirm(open.user, open.token!)).status, 400);
   f.nothingHappened();
 });
+
+test("a subject the host would change is refused, not merged with somebody else", async () => {
+  const f = await setup();
+  const device = await f.enroll("laptop");
+  for (const sub of ["user-alice ", "user-alice\uFEFF", "\u00a0user-alice", "user-alice\uD800", "x".repeat(257)]) {
+    f.mock.user = { sub, name: "Mallory", groups: ["paseo-users"] };
+    const { page, token } = await f.signIn();
+    assert.equal(page.status, 400, JSON.stringify(sub));
+    assert.equal(token, undefined);
+  }
+  assert.equal(f.fake.accountsById.size, 1);
+  assert.equal(f.fake.accountsById.get(device.accountId)!.label, "Alice Example");
+  assert.equal((await f.service.gate.admit(device)).allow, true);
+  // Case is kept by the host, so it is another person.
+  f.mock.user = { sub: "User-Alice", name: "Other Alice", groups: ["paseo-users"] };
+  assert.equal((await f.signIn()).page.status, 200);
+});

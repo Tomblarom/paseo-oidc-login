@@ -41,8 +41,8 @@ const en = {
   invalidText: "The answer of the identity provider could not be accepted. Ask the owner of this host.",
   unreachableTitle: "The identity provider does not answer",
   unreachableText: "Try again in a moment.",
-  notReadyTitle: "Sign-in is not set up",
-  notReadyText: "Ask the owner of this host to finish the setup of OIDC Login.",
+  notReadyTitle: "Sign-in is not available yet",
+  notReadyText: "This host is not ready for sign-ins. Try again later, or ask the person who runs it.",
   limitTitle: "Too many requests",
   limitText: "Wait a minute and try again.",
   errorTitle: "Something went wrong",
@@ -95,8 +95,8 @@ const de: Texts = {
   invalidText: "Die Antwort des Anmeldedienstes konnte nicht angenommen werden. Wende dich an den Owner dieses Hosts.",
   unreachableTitle: "Der Anmeldedienst antwortet nicht",
   unreachableText: "Versuche es gleich noch einmal.",
-  notReadyTitle: "Die Anmeldung ist nicht eingerichtet",
-  notReadyText: "Bitte den Owner dieses Hosts, die Einrichtung von OIDC Login abzuschließen.",
+  notReadyTitle: "Anmelden ist noch nicht möglich",
+  notReadyText: "Dieser Host ist noch nicht für Anmeldungen bereit. Versuche es später noch einmal oder wende dich an die Person, die ihn betreibt.",
   limitTitle: "Zu viele Anfragen",
   limitText: "Warte eine Minute und versuche es erneut.",
   errorTitle: "Etwas ist schiefgegangen",
@@ -106,17 +106,3 @@ const de: Texts = {
 };
 
 export const texts = (language: "en" | "de"): Texts => (language === "de" ? de : en);
-
-/** The first of the browser's languages this page speaks. */
-export function pageLanguage(header: string | undefined): "en" | "de" {
-  const ranked = (header ?? "")
-    .split(",")
-    .map((part) => {
-      const [tag = "", ...rest] = part.trim().split(";");
-      const q = rest.find((item) => item.trim().startsWith("q="));
-      return { tag: tag.toLowerCase().split("-")[0]!, q: q ? Number(q.trim().slice(2)) : 1 };
-    })
-    .filter((entry) => (entry.tag === "en" || entry.tag === "de") && entry.q > 0)
-    .sort((a, b) => b.q - a.q);
-  return (ranked[0]?.tag as "en" | "de" | undefined) ?? "en";
-}

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { createServer, request as httpRequest, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, test } from "node:test";
@@ -50,7 +51,13 @@ function browser(headers: Record<string, string> = {}) {
   return { jar, send };
 }
 
-async function setup(options: { limits?: RateLimits; forwardedByUntrusted?: (address: string) => void } = {}) {
+type SetupOptions = {
+  limits?: RateLimits;
+  forwardedByUntrusted?: (address: string) => void;
+  provider?: () => null;
+};
+
+async function setup(options: SetupOptions = {}) {
   const f = fixture(Date.now());
   const mock = await startMockProvider({ ...CLIENT, slowMs: 3000 });
   const server: Server = createServer();
@@ -142,6 +149,62 @@ test("sign in, confirm, get a link once, redeem it", async () => {
   assert.equal(again.status, 400);
   assert.equal(f.fake.invitations.size, 1);
   assert.ok(!f.logs.join("\n").includes("token-"));
+});
+
+test("an unfinished setup offers no sign-in and tells a visitor nothing about it", async () => {
+  const open = await setup();
+  open.fake.protected = false;
+  const unset = await setup({ provider: () => null });
+  const unaddressed = await setup();
+  const where = `${unaddressed.base}/`;
+  unaddressed.settings.value.publicUrl = "";
+  for (const [url, f] of [
+    [`${open.base}/`, open],
+    [`${unset.base}/`, unset],
+    [where, unaddressed],
+  ] as const) {
+    const page = await browser().send(url);
+    assert.equal(page.status, 503, url);
+    assert.match(page.body, /<h1>Sign-in is not available yet<\/h1>/);
+    assert.ok(!page.body.includes('class="button"'), "nothing to press");
+    // One page for every reason: no setting, command, address of the provider or plugin name.
+    const text = page.body.replace(/<style>.*<\/style>/s, "");
+    assert.doesNotMatch(text, /OIDC|access|secret|issuer|client|provider/i, url);
+    assert.ok(!text.includes(f.mock.issuer), url);
+  }
+});
+
+test("the pages speak the language set by the owner, whatever the browser prefers", async () => {
+  const f = await setup();
+  const english = { "accept-language": "de-DE,de;q=0.9" };
+  assert.match((await browser(english).send(`${f.base}/`)).body, /<title>Sign in to Paseo<\/title>/);
+  f.settings.value.appLanguage = "de";
+  const german = { "accept-language": "en-US,en;q=0.9" };
+  for (const [path, title] of [
+    ["/", "Bei Paseo anmelden"],
+    ["/nowhere", "Seite nicht gefunden"],
+  ]) {
+    const page = await browser(german).send(`${f.base}${path}`);
+    assert.match(page.body, /<html lang="de">/);
+    assert.ok(page.body.includes(`<title>${title}</title>`), page.body);
+    assert.ok(page.body.includes(`<h1>${title}</h1>`));
+  }
+  const { page } = await f.signIn(browser(german));
+  assert.match(page.body, /<title>Gerät hinzufügen<\/title>/);
+  f.fake.protected = false;
+  assert.match((await browser(german).send(`${f.base}/`)).body, /<h1>Anmelden ist noch nicht möglich<\/h1>/);
+});
+
+test("a page loads nothing and its policy allows only its own style", async () => {
+  const f = await setup();
+  const page = await browser().send(`${f.base}/`);
+  const style = /<style>(.*)<\/style>/s.exec(page.body)![1]!;
+  const hash = createHash("sha256").update(style).digest("base64");
+  assert.equal(
+    page.headers["content-security-policy"],
+    `default-src 'none'; style-src 'sha256-${hash}'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`,
+  );
+  assert.doesNotMatch(page.body, /<script|<link |<img|\ssrc=| style=|url\(|@import/);
 });
 
 // Each with the reason it has to be refused for, so none passes by failing for another one.

@@ -78,6 +78,11 @@ function Status({
               {describe(t, "problem", problem)}
             </Note>
           ))}
+          {status.data && !status.data.ready ? (
+            <Note theme={theme} muted>
+              {t.notReadyVisitors}
+            </Note>
+          ) : null}
           {status.data?.warnings.length ? <Note theme={theme}>{t.warnings}</Note> : null}
           {status.data?.warnings.map((warning) => (
             <Note key={warning.code} theme={theme} muted>

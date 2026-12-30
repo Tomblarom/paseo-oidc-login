@@ -30,7 +30,7 @@ import { createRateLimit, type RateLimits } from "./ratelimit";
 import { seal, unseal } from "./seal";
 import { AccountRemovedError, SignedOutError, type SignInService } from "./service";
 import type { StateStore } from "./state";
-import { pageLanguage, texts, type Texts } from "./texts";
+import { texts, type Texts } from "./texts";
 
 export const HEALTH_ANSWER = "paseo-oidc-login";
 const FLOW_TTL_S = 10 * 60;
@@ -75,6 +75,7 @@ interface Request {
   url: URL;
   cookies: Map<string, string>;
   language: "en" | "de";
+  host: string;
   text: Texts;
   address: NonNullable<ReturnType<typeof publicAddress>>;
 }
@@ -122,10 +123,13 @@ export function createWebHandler(options: WebOptions) {
   const inFlight = new Set<string>();
   let cached: { key: string; at: number; configuration: Configuration } | undefined;
 
-  function send(request: Pick<Request, "response" | "language">, status: number, title: string, body: string[]) {
+  type Page = Pick<Request, "response" | "language" | "text"> & { host?: string };
+
+  function send(request: Page, status: number, title: string, body: string[]) {
     headers(request.response);
     request.response.statusCode = status;
-    request.response.end(render({ language: request.language, title, body }));
+    const { language, host } = request;
+    request.response.end(render({ language, host, title, body }));
   }
 
   const startAgain = (request: Request) => buttonLink(request.text.startAgain, `${request.address.base}/`);
@@ -133,6 +137,10 @@ export function createWebHandler(options: WebOptions) {
   function note(request: Request, status: number, title: string, text: string, restart = false) {
     send(request, status, title, [paragraph(text), ...(restart ? [startAgain(request)] : [])]);
   }
+
+  /** The same for every reason: visitors learn nothing about the setup; the settings say why. */
+  const notReady = (request: Page) =>
+    send(request, 503, request.text.notReadyTitle, [paragraph(request.text.notReadyText)]);
 
   const again = (request: Request) =>
     note(request, 400, request.text.againTitle, request.text.againText, true);
@@ -171,7 +179,7 @@ export function createWebHandler(options: WebOptions) {
   async function begin(request: Request, renew?: FlowCookie["renew"]) {
     const settings = (await options.ready()) ? options.provider() : null;
     if (!settings) {
-      return note(request, 503, request.text.notReadyTitle, request.text.notReadyText);
+      return notReady(request);
     }
     const configuration = await providerFor(settings);
     const flow = newFlow(now());
@@ -221,7 +229,7 @@ export function createWebHandler(options: WebOptions) {
       }
       const settings = (await options.ready()) ? options.provider() : null;
       if (!settings) {
-        return note(request, 503, request.text.notReadyTitle, request.text.notReadyText);
+        return notReady(request);
       }
       if (settings.issuer !== flow.issuer) return again(request);
       const person = await signedInPerson(
@@ -304,7 +312,7 @@ export function createWebHandler(options: WebOptions) {
     const name = cookieName(request, "confirm");
     if (!confirmation || request.cookies.get(name) !== confirmation.id) return again(request);
     if (!(await options.ready())) {
-      return note(request, 503, request.text.notReadyTitle, request.text.notReadyText);
+      return notReady(request);
     }
     // Nothing is awaited between this check and the mark, so of several presses one gets through.
     const key = `confirm:${confirmation.id}`;
@@ -370,12 +378,15 @@ export function createWebHandler(options: WebOptions) {
   }
 
   return async function handle(raw: IncomingMessage, response: ServerResponse): Promise<void> {
-    const language = pageLanguage(raw.headers["accept-language"]);
+    const current = config();
+    // The owner's language, as in the app's message: the browser's preference does not override it.
+    const language = current.appLanguage;
     const text = texts(language);
-    const base = { response, language, text };
+    const address = publicAddress(current.publicUrl);
+    const host = address ? new URL(address.origin).host : undefined;
+    const base = { response, language, text, host };
     try {
       // The limit first: nothing a caller sends may get work or a log line past it.
-      const current = config();
       const trusted = proxyList(current.trustedProxies).list;
       const forwarded = raw.headers["x-forwarded-for"];
       const remote = plainAddress(raw.socket.remoteAddress ?? "");
@@ -390,10 +401,7 @@ export function createWebHandler(options: WebOptions) {
         response.setHeader("Retry-After", String(wait));
         return send(base, 429, text.limitTitle, [paragraph(text.limitText)]);
       }
-      const address = publicAddress(current.publicUrl);
-      if (!address) {
-        return send(base, 503, text.notReadyTitle, [paragraph(text.notReadyText)]);
-      }
+      if (!address) return notReady(base);
       if ((raw.url?.length ?? 0) > 8192) {
         return send(base, 414, text.notFoundTitle, [paragraph(text.notFoundText)]);
       }
@@ -409,13 +417,21 @@ export function createWebHandler(options: WebOptions) {
         : url.pathname === address.prefix
           ? "/"
           : null;
-      const request: Request = { ...base, url, address, cookies: cookies(raw.headers.cookie) };
+      const request: Request = {
+        ...base,
+        host: new URL(address.origin).host,
+        url,
+        address,
+        cookies: cookies(raw.headers.cookie),
+      };
       if (raw.method === "GET" && path === "/health") {
         headers(response, "text/plain; charset=utf-8");
         response.end(HEALTH_ANSWER);
         return;
       }
       if (raw.method === "GET" && path === "/") {
+        // Offering to sign in would only lead to a refusal.
+        if (!(await options.ready()) || !options.provider()) return notReady(request);
         return send(request, 200, text.title, [
           paragraph(text.startText),
           buttonLink(text.startButton, `${address.base}/login`),

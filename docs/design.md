@@ -39,6 +39,7 @@ The cost: two links of one person cannot be open at once.
 
 | Decision | Reason |
 | --- | --- |
+| Until the setup is complete and access control is on, the start page offers no sign-in | A button that can only end in a refusal helps nobody. Visitors get one page for every reason; the reason is in the settings, for owners |
 | Links are issued only while access mode is `protected` | A plugin cannot see whether a host password is set, so it cannot accept "open with password" as the plan allows |
 | An `error=` answer from the provider removes nothing | It is not authenticated: anyone holding a renewal address could produce it and sign somebody out |
 | A missing groups claim counts as no group | Failing closed |
@@ -59,7 +60,7 @@ The cost: two links of one person cannot be open at once.
 | A sign-out or removal is remembered per person for an hour, on disk | An unused link, an open confirmation page or a sign-in under way must not restore what was just taken away, also after a reload |
 | One renewal ticket per device, 24 hours | Retries of an expired device must not pile up, and the button must keep working for a while |
 | The ticket is in the address | The app's button can only open an address. It grants nothing without signing in as the device's own account |
-| The plugin's refusal message has one language, set by the owner | The admission hook is not told the app's language. The sign-in pages follow the browser |
+| The sign-in pages and the plugin's refusal message have one language, set by the owner | The admission hook is not told the app's language, and a host that is set to German should not greet in English because a browser prefers it. The settings screen also follows the app's language |
 | German settings labels follow that setting too | The 0.23.0 app has no German |
 | Over HTTPS the cookies are `__Host-` cookies for `/` | A neighbouring host name can plant any other cookie and have somebody finish its sign-in. Paseo on the same host name receives them too; they are sealed, `HttpOnly` and short-lived |
 | `Referrer-Policy: same-origin` | With `no-referrer` browsers send `Origin: null`, and the confirmation form checks the origin |

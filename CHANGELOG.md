@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.1 (2026-12-30)
+
+- The sign-in pages use the language set in the settings. Before, they followed the browser, so a
+  host set to German could greet in English.
+- While the setup is incomplete or access control is off, the start page says that signing in is not
+  available yet instead of offering it. The settings say why.
+- New look of the sign-in pages and a new icon. The pages still load nothing and keep the same
+  content security policy.
+
 ## 0.1.0 (2026-12-29)
 
 - Sign in through an OpenID Connect provider and enroll a device with a one-time link or QR code.

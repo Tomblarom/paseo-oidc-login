@@ -13,7 +13,7 @@ import { createRateLimit } from "../server/ratelimit";
 import { readSecretFile } from "../server/secret";
 import { seal, unseal } from "../server/seal";
 import { LIMITS, openState } from "../server/state";
-import { pageLanguage, texts } from "../server/texts";
+import { texts } from "../server/texts";
 import { PERMISSIONS, ROLE_PERMISSIONS, roleOf } from "../shared/settings";
 import { connectionTestRpc, devicesRpc, signOutRpc, statusRpc } from "../shared/contracts";
 import { temporaryDirectory, testConfig } from "./helpers";
@@ -224,11 +224,7 @@ test("sealed values open only unchanged, in time and for their purpose", async (
   assert.equal(await unseal(key, "flow", undefined), null);
 });
 
-test("pages speak the browser's language", () => {
-  assert.equal(pageLanguage("de-DE,de;q=0.9,en;q=0.8"), "de");
-  assert.equal(pageLanguage("fr,en;q=0.5,de;q=0.7"), "de");
-  assert.equal(pageLanguage("fr"), "en");
-  assert.equal(pageLanguage(undefined), "en");
+test("both languages have the same texts", () => {
   assert.deepEqual(Object.keys(texts("de")), Object.keys(texts("en")));
 });
 

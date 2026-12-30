@@ -1,0 +1,28 @@
+/* Shared look of the pictures in assets/ and of the demo. Each page is 1200x750, rendered at 2x. */
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { width: 1200px; height: 750px; overflow: hidden; position: relative; color: #f7f4ff;
+  font-family: Roboto, "Liberation Sans", sans-serif;
+  background: radial-gradient(900px 520px at 78% 6%, #3d2580 0%, transparent 70%),
+    radial-gradient(720px 480px at 3% 98%, #2f1d66 0%, transparent 70%), #150f2b; }
+body::before { content: ""; position: absolute; inset: 0; opacity: .5;
+  background-image: radial-gradient(#4b3a86 1px, transparent 1.4px); background-size: 24px 24px; }
+header, main, figure, aside, footer { position: absolute; }
+header { left: 80px; top: 34px; display: flex; align-items: center; gap: 12px; }
+header img { width: 34px; height: 34px; }
+header span { font-size: 15px; font-weight: 500; letter-spacing: .14em; text-transform: uppercase; color: #b9aede; }
+main { left: 80px; top: 86px; width: 1040px; }
+h1 { font-size: 56px; line-height: 1.05; font-weight: 700; letter-spacing: -.022em; }
+h1 em { font-style: normal; color: #bb9bff; }
+main p { margin-top: 22px; font-size: 21px; line-height: 1.5; color: #c6bde6; }
+figure img { display: block; }
+.window { border-radius: 16px; overflow: hidden; border: 1px solid #5b47a4; box-shadow: 0 30px 80px #0009; }
+.phone { padding: 7px; border-radius: 44px; background: #0b0718; border: 1px solid #5b47a4; box-shadow: 0 30px 80px #0009; }
+.phone img { width: 100%; height: 100%; object-fit: cover; object-position: top; border-radius: 36px; }
+ol { list-style: none; display: flex; align-items: center; gap: 14px; margin-top: 26px; }
+li.step { display: flex; align-items: center; gap: 10px; padding: 9px 18px 9px 9px; border-radius: 999px;
+  border: 1px solid #43347c; background: #221849; font-size: 19px; font-weight: 500; white-space: nowrap; }
+li.step b { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center;
+  background: #372777; color: #c9b0ff; font-size: 15px; }
+li.on { border-color: #bb9bff; background: #362573; }
+li.on b { background: #bb9bff; color: #150f2b; }
+li.arrow { color: #7a67bb; font-size: 22px; }

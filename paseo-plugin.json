@@ -8,10 +8,8 @@
   "build": [["npm", "ci", "--omit=dev", "--ignore-scripts"]],
   "icon": "assets/icon.png",
   "media": [
-    "assets/sign-in-page.png",
-    "assets/one-time-link.png",
-    "assets/app-sign-in.png",
-    "assets/settings-status.png",
-    "assets/settings-devices.png"
+    "assets/hero.png",
+    "assets/phone.png",
+    "assets/renewed.png"
   ]
 }

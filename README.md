@@ -5,7 +5,7 @@ others), with whatever it enforces: passkey, second factor, groups. No modified 
 stock Paseo app is used. It has been tested with the web app; the desktop and phone apps have not
 been tested yet.
 
-![The Paseo web app after a sign-in has ended, offering Sign in](assets/app-sign-in.png)
+![Your Paseo. Your sign-in.](assets/hero.png)
 
 ## How it works
 

@@ -1,0 +1,27 @@
+<!doctype html>
+<!-- Source of assets/hero.png; see README.md here. -->
+<meta charset="utf-8">
+<link rel="stylesheet" href="frame.css">
+<style>
+  h1 { white-space: nowrap; }
+  .card { left: 80px; top: 228px; width: 360px; border-radius: 18px; overflow: hidden; box-shadow: 0 30px 80px #0009; }
+  /* The picture of the card includes the corners of the page around it; the radius cuts them off. */
+  .card img { width: 362px; margin: -1px; }
+  .app { left: 464px; top: 228px; width: 656px; height: 540px; background: #fff; }
+  /* The whole app, at four fifths. */
+  .app img { width: 832px; }
+</style>
+<header>
+  <img src="../../assets/icon.png" alt="">
+  <span>OIDC Login for Paseo · community plugin</span>
+</header>
+<main>
+  <h1>Your Paseo. <em>Your sign-in.</em></h1>
+  <ol>
+    <li class="step"><b>1</b>Sign in</li><li class="arrow">→</li>
+    <li class="step on"><b>2</b>Scan or paste the link</li><li class="arrow">→</li>
+    <li class="step"><b>3</b>Signed out by itself</li>
+  </ol>
+</main>
+<figure class="card"><img src="shots/link-card.png" alt=""></figure>
+<figure class="app window"><img src="shots/app-expired.png" alt=""></figure>

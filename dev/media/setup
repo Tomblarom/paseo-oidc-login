@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Prepares a running dev environment (dev/demo --keep) for the pictures: Keycloak as "Example ID"
+# with passkeys, a fresh daemon with a scripted agent and one workspace.
+#   dev/media/setup <path to Paseo's @agentclientprotocol/sdk>
+set +x
+set -euo pipefail
+. "$(dirname -- "$0")/../env.sh"
+sdk=${1:?path to the @agentclientprotocol/sdk folder that comes with Paseo}
+[[ -f "$sdk/dist/acp.js" ]] || { echo "No ACP SDK in $sdk" >&2; exit 2; }
+export OIDC_DEV_PROVIDER=keycloak NODE_EXTRA_CA_CERTS="$CA_FILE"
+
+"$DEV_DIR/provider/provider" compose exec -T keycloak bash -c '
+  set -euo pipefail
+  kc=/opt/keycloak/bin/kcadm.sh
+  config=/tmp/kcadm.config
+  $kc config credentials --config $config --server "http://127.0.0.1:'"$KC_HTTP_PORT"'" --realm master \
+    --user "$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$KC_BOOTSTRAP_ADMIN_PASSWORD" >/dev/null 2>&1
+  $kc update realms/paseo --config $config -s "displayName=Example ID" -s "displayNameHtml=Example ID" \
+    -s webAuthnPolicyPasswordlessRpEntityName="Example ID" \
+    -s webAuthnPolicyPasswordlessPasskeysEnabled=true \
+    -s webAuthnPolicyPasswordlessRequireResidentKey=Yes \
+    -s webAuthnPolicyPasswordlessUserVerificationRequirement=required
+  $kc update authentication/required-actions/webauthn-register-passwordless --config $config -r paseo -s enabled=true
+  uid=$($kc get users --config $config -r paseo -q username=alice -q exact=true --fields id --format csv --noquotes)
+  $kc update "users/$uid" --config $config -r paseo -s "requiredActions=[\"webauthn-register-passwordless\"]"'
+
+[[ ! -f "$STATE_DIR/paseo/daemon/config.json" ]] || "$DEV_DIR/paseo" daemon stop >/dev/null 2>&1 || true
+"$DEV_DIR/init" >/dev/null
+
+# The scripted agent; its run pauses until the gate file exists.
+config="$STATE_DIR/paseo/daemon/config.json"
+rm -f -- "$STATE_DIR/gate"
+jq --arg agent "$DEV_DIR/media/demo-agent.mjs" --arg sdk "$sdk/dist/acp.js" --arg gate "$STATE_DIR/gate" '
+  .agents.providers = (
+    ([ "claude", "codex", "copilot", "opencode", "pi", "omp" ] | map({key: ., value: {enabled: false}}) | from_entries)
+    + { demo: { extends: "acp", label: "Demo agent", command: ["node", $agent, $sdk, $gate],
+                models: [{ id: "scripted", label: "Scripted", isDefault: true }] } })' \
+  "$config" >"$config.new"
+mv -- "$config.new" "$config"
+"$DEV_DIR/paseo" daemon stop >/dev/null
+"$DEV_DIR/paseo" daemon start --timeout 60 >/dev/null
+mkdir -p "$STATE_DIR/storefront"
+"$DEV_DIR/paseo" workspace create --isolation local --path "$STATE_DIR/storefront" >/dev/null
+echo "Ready for dev/media/capture.mjs."

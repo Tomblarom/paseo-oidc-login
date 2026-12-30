@@ -1,7 +1,7 @@
 {
   "id": "oidc-login",
   "name": "OIDC Login",
-  "description": "Sign in to a Paseo host through your OpenID Connect provider.",
+  "description": "Sign in to your Paseo host with your OpenID Connect provider and passkey. Access follows your groups and ends by itself.",
   "requirements": {
     "paseo": ">=0.23.0"
   },
@@ -10,6 +10,6 @@
   "media": [
     "assets/hero.png",
     "assets/phone.png",
-    "assets/renewed.png"
+    "assets/expiry.png"
   ]
 }

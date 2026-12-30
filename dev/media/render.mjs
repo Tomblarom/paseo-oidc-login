@@ -24,7 +24,7 @@ async function picture(source, target) {
 const icon = await (await profile({ viewport: { width: 256, height: 256 } })).newPage();
 await icon.goto(pathToFileURL(`${here}icon.svg`).href);
 await icon.screenshot({ path: `${root}assets/icon.png`, omitBackground: true });
-for (const name of ["hero", "phone", "renewed"]) {
+for (const name of ["hero", "phone", "expiry"]) {
   await picture(`${here}${name}.html`, `${root}assets/${name}.png`);
 }
 

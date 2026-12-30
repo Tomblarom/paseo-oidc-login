@@ -10,7 +10,7 @@ Tested with authentik 2026.11. Menu names can differ in other versions. Replace
    - **Authorization flow:** the implicit-consent or explicit-consent flow you use for other
      applications.
    - **Client Type:** Confidential. Keep the **Client ID** and copy the **Client Secret** into the
-     secret file ([README, step 6](../README.md#6-store-the-client-secret-in-a-file)).
+     secret file ([README, step 5](../README.md#5-store-the-client-secret-in-a-file)).
    - **Grant Types:** **Authorization Code** is the only one the plugin uses. Untick the others.
    - **Redirect URIs:** **+ Add entry**, keep **Strict** and **Authorization**, and enter
      `https://paseo.example.com/signin/callback` in the **URL** field of that entry (not in

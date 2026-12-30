@@ -24,7 +24,7 @@ dev/demo down
 | `setup` | Keycloak with passkeys, a fresh daemon with the scripted agent and one workspace |
 | `capture.mjs` | Runs the real flow; stills go to `shots/`, demo frames to the cache |
 | `render.mjs` | Icon, framed pictures and the demo (`docs/media/demo.mp4` and `.gif`, under 6 MB) |
-| `hero.html`, `phone.html`, `renewed.html` | The layout of the pictures, with `frame.css` |
+| `hero.html`, `phone.html`, `expiry.html` | The layout of the pictures, with `frame.css` |
 | `icon.svg` | Source of the icon |
 
 The demo is put together from pictures of the real flow, so waiting times are cut. The sign-in in

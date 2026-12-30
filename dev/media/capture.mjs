@@ -195,6 +195,7 @@ await paseo.locator('[data-testid^="sidebar-workspace-row-"]').first().click();
 await paseo.getByText("checkout").first().waitFor({ timeout: 30000 });
 await paseo.waitForTimeout(1500);
 await frame(paseo, { seconds: 2.2, step: 2, caption: "In. Your agent is at work." });
+await still(paseo, "app-working.png");
 
 const again = paseo.getByRole("button", { name: "Sign in", exact: true }).first();
 await again.waitFor({ timeout: 150000 });
@@ -243,8 +244,8 @@ async function connect(page, invite) {
   if (await wizard.waitFor({ timeout: 8000 }).then(() => true, () => false)) await wizard.click();
 }
 
-// Two people sign in, each in a browser of their own.
-for (const user of ["alice", "carol"]) {
+// Two people sign in, each on two browsers.
+for (const user of ["alice", "carol", "alice", "carol"]) {
   const own = await profile({ viewport: DESKTOP });
   const page = await own.newPage();
   await connect(page, await obtainLink(page, user));
@@ -265,17 +266,21 @@ const allow = page.getByText("Allow", { exact: true });
 if (await allow.waitFor({ timeout: 8000 }).then(() => true, () => false)) await allow.click();
 await page.getByTestId("sidebar-plugins").click();
 await page.getByTestId("plugin-row-oidc-login").click();
-await page.getByTestId("oidc-devices").getByText("Carol Example", { exact: false }).waitFor({ timeout: 30000 });
-// The list ends at the bottom edge: what Paseo shows below it names local paths.
-async function devicesShot(viewport, file) {
-  await page.setViewportSize(viewport);
-  await page.waitForTimeout(1500);
-  await page.getByTestId("oidc-devices").evaluate((node) => node.scrollIntoView({ block: "end" }));
-  await page.mouse.move(viewport.width - 5, 5);
-  await page.waitForTimeout(800);
-  await page.screenshot({ path: `${shots}/${file}` });
-}
-await devicesShot(PHONE, "phone-devices.png");
+await page.getByTestId("oidc-devices").getByText("Carol Example", { exact: false }).nth(1).waitFor({ timeout: 30000 });
+await page.setViewportSize(PHONE);
+await page.waitForTimeout(1500);
+// Only the list in the picture: hide what is above and below it on the scrolling screen.
+await page.getByTestId("oidc-devices").evaluate((card) => {
+  let section = card;
+  while (!section.textContent.includes("Enrolled devices")) section = section.parentElement;
+  for (let node = section; node.parentElement; node = node.parentElement) {
+    for (const other of node.parentElement.children) if (other !== node) other.style.display = "none";
+    if (/auto|scroll/.test(getComputedStyle(node.parentElement).overflowY)) break;
+  }
+});
+await page.mouse.move(PHONE.width - 5, 5);
+await page.waitForTimeout(800);
+await page.screenshot({ path: `${shots}/phone-devices.png` });
 
 await browser.close();
 console.log(`Stills in ${shots}, ${list.length} frames in ${frames}.`);

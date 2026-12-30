@@ -62,6 +62,8 @@ export function baseSettings() {
     clientSecretFile: `${env("STATE_DIR")}/client-secret`,
     groups: [{ group: "paseo-users", permissions: collaborator }],
     lifetimeHours: Number(process.env.OIDC_DEV_LIFETIME_HOURS ?? 0.02),
+    // A probe that picks a language must not leave the sign-in pages in it for the next step.
+    appLanguage: "auto",
   };
 }
 

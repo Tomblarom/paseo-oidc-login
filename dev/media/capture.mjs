@@ -174,10 +174,7 @@ await usePasskey(tab, passkey, create);
 await frame(tab, { seconds: 1.3, step: 1, caption: "One link for one device", target: create });
 await create.click();
 const link = await tab.locator("#link").innerText();
-// The same shape as the other frames, large enough for the whole card with its code.
-await tab.setViewportSize({ width: 1486, height: 800 });
-await frame(tab, { seconds: 2.0, step: 2, caption: "Scan it, or copy it" });
-await tab.setViewportSize(DESKTOP);
+await frame(tab, { seconds: 2.4, step: 2, caption: "Copy it and open Paseo", target: tab.locator("#open") });
 await neutral(tab);
 await tab.locator("main").screenshot({ path: `${shots}/link-card.png` });
 

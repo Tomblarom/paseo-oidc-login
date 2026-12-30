@@ -185,9 +185,21 @@ available yet. The settings screen lists what is missing.
 
 ## Daily use
 
-**A new device or app.** Open the sign-in page, sign in, press **Create link**. In Paseo choose
-**Paste invite link** on the welcome screen (or in the message of a host that refuses you), or scan
-the code with the phone app (not tested yet). A link works once and for five minutes, and a newer one replaces it.
+**A new device or app.** Open the sign-in page, sign in, press **Create link**, then:
+
+1. Press **Copy link and open Paseo**. It copies the link and opens the web app in a new tab. For the
+   desktop or phone app press **Copy link** and switch to the app.
+2. In Paseo choose **Paste invite link** on the welcome screen and paste. A browser that already has a
+   host saved shows no welcome screen: there, open the hosts menu at the bottom of the sidebar,
+   choose **Add host**, then **Paste invite link**.
+
+The message of a host that refuses you offers **Paste invite link** too, and the phone app can scan
+the QR code instead (not tested yet). A link works once and for five minutes, and a newer one
+replaces it.
+
+The button that opens Paseo appears when the address the link leads to serves Paseo's web app and
+the host itself can reach it there. Without JavaScript the page shows the link to select and a plain
+link to the web app.
 
 ![The sign-in page with a one-time link, and the owner's list of signed-in devices, at phone width.](assets/phone.png)
 
@@ -246,7 +258,8 @@ Read this before you rely on it.
   so someone with a handful of addresses can keep others from signing in for as long as they keep it
   up. Devices already signed in are not affected.
 - **A link is a key.** Whoever gets it before you use it is in your account. It is shown once, works
-  once and expires after five minutes.
+  once and expires after five minutes. A copied link sits on the clipboard, where other programs, a
+  clipboard history or a clipboard synced between devices can read it.
 - **Renewal addresses appear in your proxy's log** if it logs `/signin/`. One only starts a sign-in,
   which must then be completed by the account the device belongs to.
 - **Signing in elsewhere is not noticed.** Disabling somebody at the provider does not end their

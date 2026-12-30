@@ -8,8 +8,11 @@
   Deutsch first: it cannot read **Automatic**.
 - While the setup is incomplete or access control is off, the start page says that signing in is not
   available yet instead of offering it. The settings say why.
-- New look of the sign-in pages and a new icon. The pages still load nothing and keep the same
-  content security policy.
+- The page with the one-time link says in three steps what to do with it, copies it and opens the web
+  app. Where the host serves no web app, only the copy button is there.
+- New look of the sign-in pages and a new icon. The pages still load nothing from anywhere. The page
+  with the link has one small inline script for copying, allowed in the content security policy by
+  its hash alone; no other page has a script.
 
 ## 0.1.0 (2026-12-29)
 

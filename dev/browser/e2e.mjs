@@ -25,7 +25,7 @@ mkdirSync(`${env("STATE_DIR")}/demo-project`, { recursive: true });
 cli("workspace", "create", "--isolation", "local", "--path", `${env("STATE_DIR")}/demo-project`);
 
 const { browser, context, blocked } = await openBrowser();
-const paseo = await context.newPage();
+let paseo = await context.newPage();
 // The invitation is a bearer secret, so it is painted over even though this one is disposable.
 const shot = (page, name) =>
   page.screenshot({ path: `${out}/${name}.png`, mask: [page.locator("#link"), page.locator("#qr")] });
@@ -47,9 +47,19 @@ try {
   await shot(tab, "4-link");
   step("2. Signed in at the provider and confirmed; the page shows a one-time link and QR code.");
 
-  await paseo.bringToFront();
+  // The page's main button: it copies the link and opens the web app in a new tab.
+  await paseo.close();
+  const opened = context.waitForEvent("page");
+  await tab.getByRole("link", { name: "Copy link and open Paseo" }).click();
+  paseo = await opened;
+  check(await paseo.evaluate(() => window.opener === null), "the new tab cannot reach the sign-in page");
+  await tab.locator("#status", { hasText: "Copied" }).waitFor();
   await paseo.getByTestId("welcome-paste-pairing-link").click();
-  await paseo.getByTestId("pair-link-input").fill(link);
+  // Allowed only now, so that the copying itself had no more than the press of the button.
+  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(app).origin });
+  check((await paseo.evaluate(() => navigator.clipboard.readText())) === link, "the link is on the clipboard");
+  await paseo.getByTestId("pair-link-input").click();
+  await paseo.keyboard.press("Control+V");
   await paseo.getByTestId("pair-link-submit").click();
   await paseo.getByTestId("welcome-screen").waitFor({ state: "detached", timeout: 30000 });
   await paseo.getByTestId("pair-link-modal").waitFor({ state: "detached" });

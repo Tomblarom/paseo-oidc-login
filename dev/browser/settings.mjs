@@ -19,6 +19,10 @@ await small.goto(signInPage());
 expect("start page fits a phone", await fits(), true);
 const link = await obtainLink(small, "alice");
 expect("link page fits a phone", await fits(), true);
+await small.getByRole("button", { name: "Copy link", exact: true }).click();
+// The copying answers a moment after the press.
+await small.locator("#status:not(:empty)").waitFor();
+expect("the phone page says the link was copied", await small.locator("#status").innerText(), "Copied");
 await small.screenshot({ path: `${out}/phone-link.png`, fullPage: true, mask: [small.locator("#link"), small.locator("#qr")] });
 const alicesDevice = { ...newDevice(), label: "Alice's phone" };
 await hello({ device: alicesDevice, invite: inviteOf(link) });

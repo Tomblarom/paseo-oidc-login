@@ -2,7 +2,7 @@
 import type { Problem } from "../shared/contracts";
 import type { Config } from "../shared/settings";
 import { judgeConfig, publicAddress } from "./config";
-import { isListed, proxyList } from "./net";
+import { get, isListed, proxyList } from "./net";
 import { checkClient, discover, failure, type ProviderSettings } from "./oidc";
 import { HEALTH_ANSWER } from "./web";
 
@@ -39,17 +39,6 @@ type Check = {
   result: "ok" | "failed" | "unknown";
   detail?: string;
 };
-
-async function get(url: string) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 5000);
-  try {
-    const response = await fetch(url, { redirect: "manual", signal: controller.signal });
-    return { status: response.status, body: await response.text() };
-  } finally {
-    clearTimeout(timer);
-  }
-}
 
 export async function connectionTest(
   config: Config,

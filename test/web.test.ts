@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { createServer, request as httpRequest, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, test } from "node:test";
+import { runInNewContext } from "node:vm";
 import { checkClient, discover } from "../server/oidc";
 import type { RateLimits } from "../server/ratelimit";
 import { status } from "../server/status";
@@ -215,6 +216,143 @@ test("a page loads nothing and its policy allows only its own style", async () =
     `default-src 'none'; style-src 'sha256-${hash}'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`,
   );
   assert.doesNotMatch(page.body, /<script|<link |<img|\ssrc=| style=|url\(|@import/);
+});
+
+/** Whatever answers at the daemon address: by default the start page of Paseo's web app. */
+async function daemonPage(body = "<!doctype html><title>Paseo</title>", status = 200) {
+  const server = createServer((_, response) => {
+    response.writeHead(status, { "content-type": "text/html; charset=utf-8" });
+    response.end(body);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  return `127.0.0.1:${(server.address() as AddressInfo).port}`;
+}
+
+/** The page with the one-time link, in the given language. */
+async function linkPage(daemonAddress?: string, language = "en") {
+  const f = await setup();
+  if (daemonAddress) f.settings.value.daemonAddress = daemonAddress;
+  const user = browser({ "accept-language": language });
+  const { token } = await f.signIn(user);
+  const page = await f.confirm(user, token!);
+  assert.equal(page.status, 200, page.body);
+  const link = /<code class="link" id="link">([^<]*)<\/code>/.exec(page.body)![1]!.replaceAll("&amp;", "&");
+  return { ...f, user, page, link };
+}
+
+const scriptOf = (body: string) => /<script>(.*)<\/script>/s.exec(body)?.[1];
+
+test("only the page with the link has a script, and its policy allows that one alone", async () => {
+  const f = await linkPage();
+  const script = scriptOf(f.page.body)!;
+  const style = /<style>(.*)<\/style>/s.exec(f.page.body)![1]!;
+  const hash = (content: string) => `'sha256-${createHash("sha256").update(content).digest("base64")}'`;
+  assert.equal(
+    f.page.headers["content-security-policy"],
+    `default-src 'none'; style-src ${hash(style)}; script-src ${hash(script)}; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`,
+  );
+  assert.equal(f.page.body.match(/<script/g)!.length, 1);
+  assert.doesNotMatch(f.page.body, /<link |<img|\ssrc=| style=|url\(|@import|\son[a-z]+=/);
+  // Nothing is stored or sent anywhere, and the link is not part of the script.
+  assert.doesNotMatch(script, /tcp:|invite|storage|cookie|fetch|XMLHttpRequest|sendBeacon|location|title/i);
+  assert.doesNotMatch(/<title>(.*)<\/title>/.exec(f.page.body)![1]!, /tcp:/);
+  for (const page of [
+    await f.user.send(`${f.base}/`),
+    (await f.signIn()).page,
+    await f.user.send(`${f.base}/nothing`),
+  ]) {
+    assert.doesNotMatch(page.body, /<script/);
+    assert.doesNotMatch(String(page.headers["content-security-policy"]), /script-src/);
+  }
+});
+
+for (const [language, expected] of [
+  ["en", ["Copy the link.", "Open Paseo.", "Paste invite link", "Copy link and open Paseo", ">Copy link<", 'data-copied="Copied"']],
+  ["de", ["Kopiere den Link.", "Öffne Paseo.", "Paste invite link", "Link kopieren und Paseo öffnen", ">Link kopieren<", 'data-copied="Kopiert"']],
+] as const) {
+  test(`the page with the link says in ${language} what to do with it`, async () => {
+    const { page } = await linkPage(await daemonPage(), language);
+    for (const text of expected) assert.ok(page.body.includes(text), text);
+    assert.equal(page.body.match(/<li>/g)!.length, 3);
+    // The code is no help on the phone that shows it, so it comes after the buttons.
+    assert.ok(page.body.indexOf('class="actions"') < page.body.indexOf('class="qr"'));
+  });
+}
+
+test("as sent, without any script, the page offers the link and a plain way to Paseo", async () => {
+  const daemonAddress = await daemonPage();
+  const { page, link } = await linkPage(daemonAddress);
+  assert.match(link, /^tcp:\/\//);
+  const open = /<a class="button" id="open"[^>]*>([^<]*)<\/a>/.exec(page.body)!;
+  assert.ok(open[0].includes(`href="http://${daemonAddress}/" target="_blank" rel="noopener"`), open[0]);
+  assert.equal(open[1], "Open Paseo");
+  assert.match(page.body, /<button class="secondary" id="copy" type="button" hidden>/);
+});
+
+test("no button leads to a host that serves no web app", async () => {
+  for (const daemonAddress of [
+    undefined,
+    "999.999.999.999:443",
+    await daemonPage("<title>Another page</title>"),
+    await daemonPage("<title>Paseo</title>", 404),
+  ]) {
+    const { page } = await linkPage(daemonAddress);
+    assert.doesNotMatch(page.body, /id="open"/);
+    assert.match(page.body, /id="copy"/);
+  }
+});
+
+/** Runs the page's script against just enough of a document. */
+async function runCopyScript(script: string, clipboard: { writeText(text: string): Promise<void> } | undefined) {
+  const element = (textContent: string, data: Record<string, string> = {}) => {
+    const clicks: (() => void)[] = [];
+    return {
+      textContent,
+      dataset: data,
+      hidden: true,
+      addEventListener: (_: string, listener: () => void) => clicks.push(listener),
+      click: async () => {
+        for (const listener of clicks) listener();
+        await new Promise((resolve) => setImmediate(resolve));
+      },
+    };
+  };
+  const elements = {
+    link: element("tcp://example"),
+    open: element("Open Paseo", { copy: "Copy link and open Paseo" }),
+    copy: element("Copy link"),
+    status: element("", { copied: "Copied", failed: "Copying did not work." }),
+  };
+  runInNewContext(script, {
+    navigator: { clipboard },
+    document: { getElementById: (id: keyof typeof elements) => elements[id] },
+  });
+  return elements;
+}
+
+test("the buttons copy the link, say when they could not, and stay away without a clipboard", async () => {
+  const script = scriptOf((await linkPage()).page.body)!;
+
+  const without = await runCopyScript(script, undefined);
+  assert.equal(without.copy.hidden, true);
+  assert.equal(without.open.textContent, "Open Paseo");
+
+  const copied: string[] = [];
+  const working = await runCopyScript(script, { writeText: async (text) => void copied.push(text) });
+  assert.equal(working.copy.hidden, false);
+  assert.equal(working.open.textContent, "Copy link and open Paseo");
+  await working.copy.click();
+  await working.open.click();
+  assert.deepEqual(copied, ["tcp://example", "tcp://example"]);
+  assert.equal(working.status.textContent, "Copied");
+
+  const failing = await runCopyScript(script, { writeText: () => Promise.reject(new Error("denied")) });
+  await failing.copy.click();
+  assert.equal(failing.status.textContent, "Copying did not work.");
 });
 
 // Each with the reason it has to be refused for, so none passes by failing for another one.

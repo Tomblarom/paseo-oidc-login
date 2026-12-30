@@ -75,3 +75,15 @@ export function rateKey(address: string): string {
     .map((group) => parseInt(group, 16).toString(16))
     .join(":")}::/64`;
 }
+
+/** What an address answers, without following it elsewhere. */
+export async function get(url: string, timeoutMs = 5000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(url, { redirect: "manual", signal: controller.signal });
+    return { status: response.status, body: await response.text() };
+  } finally {
+    clearTimeout(timer);
+  }
+}

@@ -141,6 +141,9 @@ export function inviteLink(
   return `tcp://${daemon.host}:${daemon.port}?${tls ? "ssl=true&" : ""}invite=${encodeURIComponent(token)}`;
 }
 
+/** Whether a page is the web app Paseo's daemon serves (`features.webUi`). */
+export const isWebApp = (body: string) => body.includes("<title>Paseo</title>");
+
 export interface Gate {
   /**
    * Judges a saved device sign-in of an account this plugin made. `allow` carries the time the host

@@ -63,6 +63,9 @@ The cost: two links of one person cannot be open at once.
 | The sign-in pages follow the browser unless the owner chose a language; a chosen one wins | A host set to German should not greet in English because a browser prefers it. The admission hook is not told the app's language, so the refusal message in the app is English when left to automatic. The settings screen also follows the app's language |
 | German settings labels follow that setting too | The 0.23.0 app has no German |
 | Over HTTPS the cookies are `__Host-` cookies for `/` | A neighbouring host name can plant any other cookie and have somebody finish its sign-in. Paseo on the same host name receives them too; they are sealed, `HttpOnly` and short-lived |
+| Only the page with the one-time link has a script, allowed by its hash | Copying needs one. It reads the link from the page, stores and loads nothing, and the page works without it |
+| The button to Paseo appears only if the daemon address answers with Paseo's web app | A host without `features.webUi` would give a dead button. The plugin asks from the host, so an address it cannot reach from there gets no button either |
+| People paste the link into Paseo themselves | The 0.23 web app opens `#offer=` links (relay) from its address, but not direct `tcp://…?invite=` ones. The plugin does not work around that by writing into the app's storage |
 | `Referrer-Policy: same-origin` | With `no-referrer` browsers send `Origin: null`, and the confirmation form checks the origin |
 | Plain `http` only for loopback, for both the public address and the issuer | Cookies and codes must not travel unprotected |
 | Apps may be given a dial address without TLS, with a warning | Private networks with their own encryption exist |

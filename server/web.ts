@@ -3,10 +3,10 @@ import { createHash, randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Configuration } from "openid-client";
 import { PLUGIN_ID, type Config } from "../shared/settings";
-import { inviteLink } from "./adapter";
+import { inviteLink, isWebApp } from "./adapter";
 import { parseDaemonAddress, publicAddress } from "./config";
 import { permissionsFor } from "./groups";
-import { clientAddress, isListed, plainAddress, proxyList, rateKey } from "./net";
+import { clientAddress, get, isListed, plainAddress, proxyList, rateKey } from "./net";
 import {
   authorizationUrl,
   discover,
@@ -20,10 +20,13 @@ import {
 import {
   buttonForm,
   buttonLink,
+  COPY_SCRIPT_HASH,
+  linkActions,
   linkBox,
   paragraph,
   qrCode,
   render,
+  steps,
   STYLE_HASH,
 } from "./pages";
 import { createRateLimit, type RateLimits } from "./ratelimit";
@@ -36,6 +39,7 @@ export const HEALTH_ANSWER = "paseo-oidc-login";
 const FLOW_TTL_S = 10 * 60;
 const CONFIRM_TTL_S = 5 * 60;
 const DISCOVERY_CACHE_MS = 60_000;
+const WEB_APP_TIMEOUT_MS = 3000;
 
 interface FlowCookie extends FlowSecrets {
   issuer: string;
@@ -91,12 +95,16 @@ function cookies(header: string | undefined): Map<string, string> {
   return result;
 }
 
-function headers(response: ServerResponse, type = "text/html; charset=utf-8"): void {
+function headers(
+  response: ServerResponse,
+  type = "text/html; charset=utf-8",
+  copyScript = false,
+): void {
   response.setHeader("Content-Type", type);
   response.setHeader("Cache-Control", "no-store");
   response.setHeader(
     "Content-Security-Policy",
-    `default-src 'none'; style-src ${STYLE_HASH}; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`,
+    `default-src 'none'; style-src ${STYLE_HASH}; ${copyScript ? `script-src ${COPY_SCRIPT_HASH}; ` : ""}form-action 'self'; frame-ancestors 'none'; base-uri 'none'`,
   );
   // Not `no-referrer`: browsers then send `Origin: null` with the form, which is checked.
   response.setHeader("Referrer-Policy", "same-origin");
@@ -125,11 +133,11 @@ export function createWebHandler(options: WebOptions) {
 
   type Page = Pick<Request, "response" | "language" | "text"> & { host?: string };
 
-  function send(request: Page, status: number, title: string, body: string[]) {
-    headers(request.response);
+  function send(request: Page, status: number, title: string, body: string[], copyScript = false) {
+    headers(request.response, undefined, copyScript);
     request.response.statusCode = status;
     const { language, host } = request;
-    request.response.end(render({ language, host, title, body }));
+    request.response.end(render({ language, host, title, body, copyScript }));
   }
 
   const startAgain = (request: Request) => buttonLink(request.text.startAgain, `${request.address.base}/`);
@@ -174,6 +182,30 @@ export function createWebHandler(options: WebOptions) {
     const configuration = await discover(settings, options.providerTimeoutSeconds);
     cached = { key, at: now(), configuration };
     return configuration;
+  }
+
+  let webApp: { url: string; at: number; found: boolean } | undefined;
+
+  /** The web app at the address the link leads to, or null if none answers there. */
+  async function webAppAt(address: string): Promise<string | null> {
+    // Not every address the settings accept makes a URL, and the link must be shown all the same.
+    let url: string;
+    try {
+      url = new URL(address).href;
+    } catch {
+      return null;
+    }
+    if (!webApp || webApp.url !== url || now() - webApp.at >= DISCOVERY_CACHE_MS) {
+      let found = false;
+      try {
+        const answer = await get(url, WEB_APP_TIMEOUT_MS);
+        found = answer.status === 200 && isWebApp(answer.body);
+      } catch {
+        // No button then; the link works without one.
+      }
+      webApp = { url, at: now(), found };
+    }
+    return webApp.found ? url : null;
   }
 
   async function begin(request: Request, renew?: FlowCookie["renew"]) {
@@ -361,13 +393,24 @@ export function createWebHandler(options: WebOptions) {
         current.daemonTls,
         token,
       );
-      send(request, 200, request.text.linkTitle, [
-        paragraph(request.text.linkSteps),
-        linkBox(link),
-        paragraph(request.text.linkQr, "muted"),
-        qrCode(link),
-        paragraph(request.text.linkOnce, "muted"),
-      ]);
+      const webApp = await webAppAt(
+        `${current.daemonTls ? "https" : "http"}://${current.daemonAddress}/`,
+      );
+      send(
+        request,
+        200,
+        request.text.linkTitle,
+        [
+          steps([request.text.linkStepCopy, request.text.linkStepOpen, request.text.linkStepPaste]),
+          paragraph(request.text.linkSavedHost, "muted"),
+          linkBox(link),
+          linkActions(request.text, webApp),
+          paragraph(request.text.linkQr, "muted"),
+          qrCode(link),
+          paragraph(request.text.linkOnce, "muted"),
+        ],
+        true,
+      );
     } catch (error) {
       if (error instanceof SignedOutError) return again(request);
       if (error instanceof AccountRemovedError) {

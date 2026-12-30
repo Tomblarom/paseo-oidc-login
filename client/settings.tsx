@@ -314,11 +314,12 @@ function Form({
             disabled={disabled}
             onValueChange={(requireFreshLogin) => change({ requireFreshLogin })}
           />
-          <SettingsSelect<"en" | "de">
+          <SettingsSelect<Config["appLanguage"]>
             label={t.language}
             value={values.appLanguage}
             disabled={disabled}
             options={[
+              { value: "auto", label: t.language_auto },
               { value: "en", label: "English" },
               { value: "de", label: "Deutsch" },
             ]}

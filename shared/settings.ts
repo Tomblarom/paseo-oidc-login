@@ -70,7 +70,8 @@ export const configSchema = z.object({
   groups: z.array(groupMappingSchema).max(50).default([]),
   lifetimeHours: z.number().min(0.01).max(8760).default(168),
   requireFreshLogin: z.boolean().default(true),
-  appLanguage: z.enum(["en", "de"]).default("en"),
+  /** `auto`: the pages follow the browser. The app's message is then English; see `service.ts`. */
+  appLanguage: z.enum(["auto", "en", "de"]).default("auto"),
 });
 export type Config = z.infer<typeof configSchema>;
 

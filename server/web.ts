@@ -30,7 +30,7 @@ import { createRateLimit, type RateLimits } from "./ratelimit";
 import { seal, unseal } from "./seal";
 import { AccountRemovedError, SignedOutError, type SignInService } from "./service";
 import type { StateStore } from "./state";
-import { texts, type Texts } from "./texts";
+import { pageLanguage, texts, type Texts } from "./texts";
 
 export const HEALTH_ANSWER = "paseo-oidc-login";
 const FLOW_TTL_S = 10 * 60;
@@ -379,8 +379,11 @@ export function createWebHandler(options: WebOptions) {
 
   return async function handle(raw: IncomingMessage, response: ServerResponse): Promise<void> {
     const current = config();
-    // The owner's language, as in the app's message: the browser's preference does not override it.
-    const language = current.appLanguage;
+    // A language the owner chose wins over the browser's preference.
+    const language =
+      current.appLanguage === "auto"
+        ? pageLanguage(raw.headers["accept-language"])
+        : current.appLanguage;
     const text = texts(language);
     const address = publicAddress(current.publicUrl);
     const host = address ? new URL(address.origin).host : undefined;

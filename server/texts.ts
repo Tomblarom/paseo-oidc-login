@@ -105,4 +105,19 @@ const de: Texts = {
   notFoundText: "Unter dieser Adresse gibt es nichts.",
 };
 
-export const texts = (language: "en" | "de"): Texts => (language === "de" ? de : en);
+/** Anything but German is English, also `auto` where no browser says which it prefers. */
+export const texts = (language: "auto" | "en" | "de"): Texts => (language === "de" ? de : en);
+
+/** The first of the browser's languages these pages speak. */
+export function pageLanguage(header: string | undefined): "en" | "de" {
+  const ranked = (header ?? "")
+    .split(",")
+    .map((part) => {
+      const [tag = "", ...rest] = part.trim().split(";");
+      const q = rest.find((item) => item.trim().startsWith("q="));
+      return { tag: tag.toLowerCase().split("-")[0]!, q: q ? Number(q.trim().slice(2)) : 1 };
+    })
+    .filter((entry) => (entry.tag === "en" || entry.tag === "de") && entry.q > 0)
+    .sort((a, b) => b.q - a.q);
+  return (ranked[0]?.tag as "en" | "de" | undefined) ?? "en";
+}

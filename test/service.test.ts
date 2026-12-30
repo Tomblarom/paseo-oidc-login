@@ -28,6 +28,20 @@ test("a redeemed link gives that device the sign-in, until the lifetime ends", a
   assert.match(refused.allow ? "" : refused.action!.url, /^http:\/\/127\.0\.0\.1:1\/signin\/renew\?t=/);
 });
 
+test("the message in the app is German only when German was chosen", async () => {
+  const f = fixture();
+  const device = await enroll(f, "alice", "laptop");
+  f.clock.time += 2 * HOUR;
+  const says = async () => {
+    const verdict = await f.service.gate.admit(device);
+    return verdict.allow ? "" : verdict.message;
+  };
+  assert.equal(f.settings.value.appLanguage, "auto");
+  assert.match(await says(), /^Your sign-in has expired/);
+  f.settings.value.appLanguage = "de";
+  assert.match(await says(), /^Deine Anmeldung ist abgelaufen/);
+});
+
 test("an expired device that keeps retrying reuses one ticket", async () => {
   const f = fixture();
   const device = await enroll(f, "alice", "laptop");

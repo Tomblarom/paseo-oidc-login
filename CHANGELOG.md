@@ -2,8 +2,10 @@
 
 ## 0.1.1 (2026-12-30)
 
-- The sign-in pages use the language set in the settings. Before, they followed the browser, so a
-  host set to German could greet in English.
+- A language chosen in the settings now applies to the sign-in pages too. Before, they followed the
+  browser, so a host set to German could greet in English. The new default, **Automatic**, keeps
+  following the browser. Saved settings keep their language. To go back to 0.1.0, choose English or
+  Deutsch first: it cannot read **Automatic**.
 - While the setup is incomplete or access control is off, the start page says that signing in is not
   available yet instead of offering it. The settings say why.
 - New look of the sign-in pages and a new icon. The pages still load nothing and keep the same

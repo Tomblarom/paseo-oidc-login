@@ -174,10 +174,20 @@ test("an unfinished setup offers no sign-in and tells a visitor nothing about it
   }
 });
 
-test("the pages speak the language set by the owner, whatever the browser prefers", async () => {
+test("left to automatic, the pages follow the browser", async () => {
   const f = await setup();
-  const english = { "accept-language": "de-DE,de;q=0.9" };
-  assert.match((await browser(english).send(`${f.base}/`)).body, /<title>Sign in to Paseo<\/title>/);
+  const prefers = async (header: string) =>
+    (await browser({ "accept-language": header }).send(`${f.base}/`)).body;
+  assert.equal(f.settings.value.appLanguage, "auto");
+  assert.match(await prefers("de-DE,de;q=0.9"), /<title>Bei Paseo anmelden<\/title>/);
+  assert.match(await prefers("en-US,en;q=0.9"), /<title>Sign in to Paseo<\/title>/);
+});
+
+test("a language the owner chose wins over the browser's", async () => {
+  const f = await setup();
+  f.settings.value.appLanguage = "en";
+  const deutsch = { "accept-language": "de-DE,de;q=0.9" };
+  assert.match((await browser(deutsch).send(`${f.base}/`)).body, /<title>Sign in to Paseo<\/title>/);
   f.settings.value.appLanguage = "de";
   const german = { "accept-language": "en-US,en;q=0.9" };
   for (const [path, title] of [

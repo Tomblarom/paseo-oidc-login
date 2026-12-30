@@ -13,8 +13,8 @@ import { createRateLimit } from "../server/ratelimit";
 import { readSecretFile } from "../server/secret";
 import { seal, unseal } from "../server/seal";
 import { LIMITS, openState } from "../server/state";
-import { texts } from "../server/texts";
-import { PERMISSIONS, ROLE_PERMISSIONS, roleOf } from "../shared/settings";
+import { pageLanguage, texts } from "../server/texts";
+import { configSchema, PERMISSIONS, ROLE_PERMISSIONS, roleOf } from "../shared/settings";
 import { connectionTestRpc, devicesRpc, signOutRpc, statusRpc } from "../shared/contracts";
 import { temporaryDirectory, testConfig } from "./helpers";
 
@@ -222,6 +222,20 @@ test("sealed values open only unchanged, in time and for their purpose", async (
   assert.equal(await unseal(new Uint8Array(32), "flow", sealed, 1_000_000), null);
   assert.equal(await unseal(key, "flow", `${sealed.slice(0, -4)}AAAA`, 1_000_000), null);
   assert.equal(await unseal(key, "flow", undefined), null);
+});
+
+test("the browser's languages are read in its order of preference", () => {
+  assert.equal(pageLanguage("de-DE,de;q=0.9,en;q=0.8"), "de");
+  assert.equal(pageLanguage("fr,en;q=0.5,de;q=0.7"), "de");
+  assert.equal(pageLanguage("fr"), "en");
+  assert.equal(pageLanguage(undefined), "en");
+});
+
+test("the language is automatic unless one was chosen", () => {
+  assert.equal(configSchema.parse({}).appLanguage, "auto");
+  // What an earlier version saved stays the owner's choice.
+  assert.equal(configSchema.parse({ appLanguage: "en" }).appLanguage, "en");
+  assert.equal(configSchema.parse({ appLanguage: "de" }).appLanguage, "de");
 });
 
 test("both languages have the same texts", () => {

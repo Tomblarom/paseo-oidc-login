@@ -40,7 +40,7 @@ Enable plugins under **Settings → Plugins** if you have not, then on the Paseo
 
 ```sh
 clear
-paseo plugin install git:Tomblarom/paseo-oidc-login --ref v0.1.1
+paseo plugin install git:Tomblarom/paseo-oidc-login --ref v0.1.2
 paseo plugin ls
 ```
 
@@ -285,7 +285,7 @@ and the claim concerned, never tokens.
 
 ```sh
 clear
-paseo plugin update oidc-login --ref v0.1.1
+paseo plugin update oidc-login --ref v0.1.2
 ```
 
 **Updating, reloading or restarting the plugin reconnects everybody with an enrolled device.**

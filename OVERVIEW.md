@@ -1,6 +1,6 @@
 # OIDC Login
 
-![Your Paseo. Your sign-in.](https://raw.githubusercontent.com/Tomblarom/paseo-oidc-login/v0.1.1/assets/hero.png)
+![Your Paseo. Your sign-in.](https://raw.githubusercontent.com/Tomblarom/paseo-oidc-login/v0.1.2/assets/hero.png)
 
 Let people sign in to your Paseo host with your OpenID Connect provider, such as Authentik or
 Keycloak, and whatever it enforces: passkey, second factor, groups. Access follows their group and

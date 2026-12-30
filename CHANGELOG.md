@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.2 (2026-12-30)
+
+- The sign-in pages scroll on a phone only when the card does not fit. Before, they could be moved
+  by the height of the browser's bar even though everything was on the screen.
+
 ## 0.1.1 (2026-12-30)
 
 - A language chosen in the settings now applies to the sign-in pages too. Before, they followed the

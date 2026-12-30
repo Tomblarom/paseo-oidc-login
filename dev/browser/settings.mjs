@@ -12,9 +12,12 @@ mkdirSync(out, { recursive: true });
 const { expect, report } = expectations();
 const { browser, profile } = await openBrowser();
 
-const phone = await profile({ viewport: { width: 375, height: 740 }, isMobile: true, hasTouch: true });
+const phone = await profile({ viewport: { width: 375, height: 1000 }, isMobile: true, hasTouch: true });
 const small = await phone.newPage();
-const fits = () => small.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+const fits = () => small.evaluate(() => {
+  const { scrollWidth, scrollHeight, clientHeight } = document.documentElement;
+  return scrollWidth <= innerWidth && scrollHeight <= clientHeight;
+});
 await small.goto(signInPage());
 expect("start page fits a phone", await fits(), true);
 const link = await obtainLink(small, "alice");
@@ -24,6 +27,14 @@ await small.getByRole("button", { name: "Copy link", exact: true }).click();
 await small.locator("#status:not(:empty)").waitFor();
 expect("the phone page says the link was copied", await small.locator("#status").innerText(), "Copied");
 await small.screenshot({ path: `${out}/phone-link.png`, fullPage: true, mask: [small.locator("#link"), small.locator("#qr")] });
+await small.setViewportSize({ width: 375, height: 420 });
+const scrolls = await small.evaluate(() => {
+  const card = document.querySelector("main");
+  const startsOnScreen = card.getBoundingClientRect().top >= 0;
+  window.scrollTo(0, document.documentElement.scrollHeight);
+  return startsOnScreen && window.scrollY > 0 && card.getBoundingClientRect().bottom <= innerHeight;
+});
+expect("the whole link page is reachable when the viewport is short", scrolls, true);
 const alicesDevice = { ...newDevice(), label: "Alice's phone" };
 await hello({ device: alicesDevice, invite: inviteOf(link) });
 
@@ -72,7 +83,7 @@ await owner.getByTestId("oidc-devices").getByText("Sign out", { exact: true }).c
 await owner.getByTestId("oidc-devices").getByText("No device is enrolled through this plugin.").waitFor({ timeout: 30000 });
 expect("devices after signing out", (await rpc("oidc.devices")).devices.length, 0);
 
-await configure({ appLanguage: "de", publicUrl: "http://paseo.example.com/signin" });
+await configure({ appLanguage: "de", publicUrl: "http://paseo.example.com/login" });
 await owner.getByTestId("oidc-status").getByText("Noch nicht bereit:").waitFor({ timeout: 30000 });
 await owner.screenshot({ path: `${out}/german-problem.png`, fullPage: true });
 await configure({});
@@ -81,7 +92,7 @@ await configure({});
 const theirs = await open(await obtainLink(await (await profile()).newPage(), "alice"), { allow: true });
 await theirs.getByText("Only owners can use OIDC Login.").waitFor({ timeout: 30000 });
 const seen = await theirs.locator("body").innerText();
-expect("no settings shown to a signed-in person", /localhost:46744\/signin\/callback|client-secret|paseo-users/.test(seen), false);
+expect("no settings shown to a signed-in person", seen.includes(`${env("PUBLIC_URL")}/callback`) || /client-secret|paseo-users/.test(seen), false);
 await theirs.screenshot({ path: `${out}/not-owner.png` });
 
 await browser.close();

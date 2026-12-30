@@ -31,6 +31,22 @@ const shot = (page, name) =>
   page.screenshot({ path: `${out}/${name}.png`, mask: [page.locator("#link"), page.locator("#qr")] });
 
 try {
+  for (const address of [env("PUBLIC_URL"), signInPage()]) {
+    const response = await fetch(address, { redirect: "manual" });
+    check(response.status === 200 && (await response.text()).includes("<h1>Sign in to Paseo</h1>"),
+      "the proxy serves the sign-in page with or without the trailing slash");
+  }
+  for (const [oldPath, target] of [
+    ["signin", "/login/"],
+    ["signin/", "/login/"],
+    ["signin/renew?t=example&source=old%2Fbookmark", "/login/renew?t=example&source=old%2Fbookmark"],
+  ]) {
+    const response = await fetch(app + oldPath, { redirect: "manual" });
+    check(response.status === 302 && response.headers.get("location") === target,
+      "the old sign-in path redirects to the same host and keeps the subpath and query");
+    await response.body?.cancel();
+  }
+  step("The proxy serves /login with and without a slash and redirects the old prefix.");
   await paseo.goto(app);
   await paseo.getByTestId("welcome-screen").waitFor({ timeout: 30000 });
   await shot(paseo, "1-refused");
@@ -91,8 +107,16 @@ try {
   step("5. The sign-in ended: the host closed the connection and offers a Sign in button.");
 
   const popup = context.waitForEvent("page");
+  const renewalRequest = context.waitForEvent("request", (request) =>
+    request.url().startsWith(`${env("PUBLIC_URL")}/renew?`),
+  );
   await signInButton.click();
   const renew = await popup;
+  const legacy = new URL((await renewalRequest).url());
+  legacy.pathname = "/signin/renew";
+  // A bookmark from before the move works with the same ticket.
+  const moved = await renew.goto(legacy.href).catch(() => null);
+  check(moved?.ok(), "the old renewal address reached the provider");
   // The provider's session still runs, and it asks again all the same.
   await signInAtProvider(renew, "alice");
   await renew.getByRole("button", { name: "Renew sign-in" }).waitFor({ timeout: 45000 });

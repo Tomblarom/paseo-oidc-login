@@ -24,7 +24,7 @@ entries:
       client_type: confidential
       client_id: paseo-fixture
       client_secret: !Env FIXTURE_CLIENT_SECRET
-      redirect_uris: [{matching_mode: strict, url: "https://localhost:46744/signin/callback"}]
+      redirect_uris: [{matching_mode: strict, url: "https://localhost:46744/login/callback"}]
       grant_types: ["authorization_code"]
       signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
       include_claims_in_id_token: true

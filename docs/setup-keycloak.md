@@ -7,7 +7,7 @@ Tested with Keycloak 26.8. Menu names can differ in other versions. Replace
 2. **Clients → Create client.** Client type **OpenID Connect**, Client ID `paseo`. **Next.**
 3. Switch **Client authentication** on. Leave **Standard flow** on and the other flows off.
    **Next.**
-4. **Valid redirect URIs:** `https://paseo.example.com/signin/callback`, exactly, without a
+4. **Valid redirect URIs:** `https://paseo.example.com/login/callback`, exactly, without a
    wildcard. **Save.**
 5. **Credentials** tab: copy the **Client secret** into the secret file
    ([README, step 5](../README.md#5-store-the-client-secret-in-a-file)).

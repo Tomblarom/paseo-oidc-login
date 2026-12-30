@@ -9,14 +9,14 @@ case "$STATE_DIR/" in "$REPO_DIR/"*|"$HOME/.paseo/"*|/) echo "Refusing state dir
 # Everything listens on loopback only.
 DAEMON_PORT=46741  # the disposable Paseo daemon
 SIGNIN_PORT=46743  # the plugin's own listener
-PROXY_PORT=46744   # TLS: /signin/ is the plugin, everything else the daemon
+PROXY_PORT=46744   # TLS: /login/ is the plugin, everything else the daemon
 AK_TLS_PORT=46745  # TLS in front of Authentik
 KC_TLS_PORT=46746  # TLS in front of Keycloak
 AK_HTTP_PORT=49281
 KC_HTTP_PORT=49380
 PG_PORT=46832
 
-PUBLIC_URL="https://localhost:$PROXY_PORT/signin"
+PUBLIC_URL="https://localhost:$PROXY_PORT/login"
 AK_ISSUER="https://localhost:$AK_TLS_PORT/application/o/paseo/"
 KC_ISSUER="https://localhost:$KC_TLS_PORT/realms/paseo"
 # Which provider the plugin is set up with: authentik or keycloak.

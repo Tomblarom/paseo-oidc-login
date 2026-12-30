@@ -13,7 +13,7 @@ Tested with authentik 2026.11. Menu names can differ in other versions. Replace
      secret file ([README, step 5](../README.md#5-store-the-client-secret-in-a-file)).
    - **Grant Types:** **Authorization Code** is the only one the plugin uses. Untick the others.
    - **Redirect URIs:** **+ Add entry**, keep **Strict** and **Authorization**, and enter
-     `https://paseo.example.com/signin/callback` in the **URL** field of that entry (not in
+     `https://paseo.example.com/login/callback` in the **URL** field of that entry (not in
      *Logout URI* below it).
    - **Signing Key:** keep a certificate selected, for example *authentik Self-signed Certificate*.
      **Without one, authentik signs with the client secret, which the plugin refuses.**

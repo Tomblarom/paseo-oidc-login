@@ -17,7 +17,7 @@ never touched, and the test browser blocks port 6767.
 | Part | What it is |
 | --- | --- |
 | `provider/` | Authentik, Keycloak and an nginx TLS proxy, with sample users `alice`, `bob` (in no group) and `carol` |
-| `proxy/nginx.conf` | `/signin/` goes to the plugin, everything else to the daemon |
+| `proxy/nginx.conf` | `/login` and its subpaths go to the plugin, `/signin` redirects to `/login/`, and other paths go to the daemon |
 | `init` | Disposable daemon; installs the plugin from a Git snapshot of the working tree |
 | `browser/e2e.mjs` | Sign in, redeem, reload, expiry, sign in again, sign out |
 | `browser/settings.mjs` | Settings screen as owner and not, both languages, phone width |

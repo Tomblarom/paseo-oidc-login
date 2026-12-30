@@ -6,39 +6,47 @@
 import { createHash } from "node:crypto";
 import { renderSVG } from "uqr";
 
+// Colors, type and spacing follow the light and system dark themes in Paseo 0.23's web app.
 const STYLE = `
-:root{color-scheme:light dark;--page:#f4f1fd;--glow:#ddd3fb;--dot:#cfc4f2;--card:#fff;--text:#1d1930;--muted:#5f5a75;--line:#e4dff5;--accent:#6d28d9;--hover:#5b21b6}
-@media (prefers-color-scheme:dark){:root{--page:#120e22;--glow:#2e2059;--dot:#372b63;--card:#1c1732;--text:#f4f2ff;--muted:#aea7c8;--line:#362d5a;--accent:#7c3aed;--hover:#8b5cf6}}
+:root{
+  color-scheme:light dark;
+  --page:#fff;--card:#fafafa;--field:#f4f4f5;--text:#1a1a1e;--muted:#71717a;
+  --line:#d4d4d8;--accent:#20744a;--on-accent:#fff;
+  --ui:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  --mono:SFMono-Regular,Menlo,Monaco,Consolas,"Liberation Mono","Courier New",monospace;
+}
+@media (prefers-color-scheme:dark){
+  :root{--page:#000;--card:#181818;--field:#0a0a0a;--text:#fafafa;--muted:#a1a1aa;--line:#454545}
+}
 *{box-sizing:border-box}
-body{margin:0;min-height:100vh;min-height:100svh;display:flex;align-items:center;justify-content:center;padding:16px;background:radial-gradient(52rem 32rem at 88% 0,var(--glow),transparent 70%),radial-gradient(40rem 28rem at 0 100%,var(--glow),transparent 70%),var(--page);color:var(--text);font:16px/1.5 system-ui,sans-serif}
-body::before{content:"";position:fixed;inset:0;opacity:.6;background-image:radial-gradient(var(--dot) 1px,transparent 1.5px);background-size:24px 24px}
-main{position:relative;width:100%;max-width:28rem;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:28px 24px;box-shadow:0 20px 50px rgba(20,10,60,.18)}
-header{display:flex;align-items:center;gap:10px;margin:0 0 20px;color:var(--muted);font-size:.85rem;font-weight:500;overflow-wrap:anywhere}
-header svg{flex:none;width:36px;height:36px}
-h1{font-size:1.6rem;line-height:1.2;letter-spacing:-.015em;margin:0 0 12px}
+body{margin:0;min-height:100vh;min-height:100svh;display:flex;padding:16px;background:var(--page);color:var(--text);font:14px/1.5 var(--ui)}
+main{width:100%;max-width:420px;min-width:0;margin:auto;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:24px}
+header{display:flex;align-items:center;gap:8px;margin:0 0 16px;color:var(--muted);font-size:12px;font-weight:500;overflow-wrap:anywhere}
+header svg{flex:none;width:24px;height:24px;color:var(--text)}
+h1{font-size:26px;line-height:1.3;font-weight:500;margin:0 0 12px}
 p{margin:0 0 16px}
 p:last-child{margin-bottom:0}
-.muted{color:var(--muted);font-size:.9rem}
+.muted{color:var(--muted)}
 .strong{font-weight:600;overflow-wrap:anywhere}
-.button{display:block;width:100%;border:0;border-radius:10px;padding:13px;background:var(--accent);color:#fff;font:600 1rem system-ui,sans-serif;text-align:center;text-decoration:none;cursor:pointer}
-.button:hover{background:var(--hover)}
-.button:focus-visible{outline:2px solid var(--text);outline-offset:2px}
-.link{display:block;user-select:all;-webkit-user-select:all;overflow-wrap:anywhere;border:1px dashed var(--accent);border-radius:10px;padding:12px;margin:0 0 16px;font:.85rem ui-monospace,monospace}
-.qr{display:block;width:100%;max-width:16rem;margin:0 auto 16px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:8px}
+.button,.secondary{display:flex;align-items:center;justify-content:center;min-height:44px;padding:8px 16px;font:600 14px/1.5 var(--ui);text-align:center;cursor:pointer}
+.button{width:100%;border:1px solid transparent;border-radius:9999px;background:var(--accent);color:var(--on-accent);text-decoration:none}
+.button:hover{background:color-mix(in srgb,var(--accent) 88%,#000)}
+.button:focus-visible,.secondary:focus-visible{outline:2px solid var(--text);outline-offset:2px}
+.link{display:block;user-select:all;-webkit-user-select:all;overflow-wrap:anywhere;background:var(--field);border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin:0 0 16px;font:12px/1.5 var(--mono)}
+.qr{display:block;width:100%;max-width:14rem;margin:0 auto 16px;background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px}
 .qr svg{display:block;width:100%;height:auto}
-.steps{margin:0 0 12px;padding-left:1.4rem}
+.steps{margin:0 0 8px;padding-left:1.4rem}
 .steps li{margin:0 0 4px}
 .actions{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 8px}
-.actions .button{flex:1 1 14rem;width:auto}
-.secondary{border:1px solid var(--line);border-radius:10px;padding:8px 14px;background:transparent;color:var(--text);font:500 .9rem system-ui,sans-serif;cursor:pointer}
-.secondary:hover{border-color:var(--accent)}
-.secondary:focus-visible{outline:2px solid var(--text);outline-offset:2px}
-.status{min-height:1.5em;margin:0 0 8px;font-size:.9rem;font-weight:600}
+.actions .button{flex:1 1 12rem;width:auto;min-width:0}
+.secondary{border:1px solid var(--muted);border-radius:9999px;background:transparent;color:var(--text)}
+.secondary:hover{background:var(--field)}
+.status{min-height:1.5em;margin:0 0 8px;font-size:12px;font-weight:600}
 [hidden]{display:none}
 `;
 
-/** The plugin's icon, drawn in the page itself: nothing is loaded from anywhere. */
-const MARK = `<svg viewBox="0 0 256 256" aria-hidden="true"><rect x="8" y="8" width="240" height="240" rx="48" fill="#6d28d9"/><path fill="none" stroke="#fff" stroke-width="22" stroke-linecap="round" d="M98 60a38 38 0 1 0 0 76a38 38 0 0 0 0-76zM125 125l66 66M157 157l22-22M184 184l20-20"/></svg>`;
+/** The key mark is drawn in the page itself. */
+const MARK = `<svg viewBox="0 0 256 256" aria-hidden="true"><rect x="16" y="16" width="224" height="224" rx="48" fill="none" stroke="currentColor" stroke-width="16"/><path fill="none" stroke="currentColor" stroke-width="18" stroke-linecap="round" d="M98 60a38 38 0 1 0 0 76a38 38 0 0 0 0-76zM125 125l66 66M157 157l22-22M184 184l20-20"/></svg>`;
 
 /**
  * Copies the one-time link. It reads the link from the page and keeps it nowhere else. Without it the

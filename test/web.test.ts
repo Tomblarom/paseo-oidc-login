@@ -53,17 +53,18 @@ function browser(headers: Record<string, string> = {}) {
 }
 
 type SetupOptions = {
+  prefix?: string;
   limits?: RateLimits;
   forwardedByUntrusted?: (address: string) => void;
   provider?: () => null;
 };
 
-async function setup(options: SetupOptions = {}) {
+async function setup({ prefix = "/signin", ...options }: SetupOptions = {}) {
   const f = fixture(Date.now());
   const mock = await startMockProvider({ ...CLIENT, slowMs: 3000 });
   const server: Server = createServer();
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/signin`;
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}${prefix}`;
   Object.assign(f.settings.value, { publicUrl: base, issuer: mock.issuer, clientId: CLIENT.clientId });
   server.on(
     "request",
@@ -150,6 +151,38 @@ test("sign in, confirm, get a link once, redeem it", async () => {
   assert.equal(again.status, 400);
   assert.equal(f.fake.invitations.size, 1);
   assert.ok(!f.logs.join("\n").includes("token-"));
+});
+
+test("the /login address works with and without a trailing slash", async () => {
+  const f = await setup({ prefix: "/login" });
+  f.settings.value.publicUrl = `${f.base}/`;
+  const visitor = browser();
+  for (const address of [f.base, `${f.base}/`]) {
+    const landing = await visitor.send(address);
+    assert.equal(landing.status, 200);
+    assert.ok(landing.body.includes(`href="${f.base}/login"`));
+  }
+  const callback = await f.toCallback(visitor);
+  assert.equal(new URL(callback).pathname, "/login/callback");
+  const page = await visitor.send(callback);
+  assert.equal(page.status, 200);
+  assert.ok(page.body.includes('action="/login/confirm"'));
+  const token = /name="token" value="([^"]+)"/.exec(page.body)![1]!;
+  assert.equal((await f.confirm(visitor, token)).status, 200);
+  assert.equal((await f.confirm(visitor, token)).status, 400);
+
+  const device = await f.enroll("laptop");
+  f.clock.time += 2 * 60 * 60_000;
+  f.settings.value.requireFreshLogin = false;
+  const refused = await f.service.gate.admit(device);
+  assert.equal(refused.allow, false);
+  const renewal = refused.allow ? "" : refused.action!.url;
+  assert.equal(new URL(renewal).pathname, "/login/renew");
+  const again = await f.signIn(browser(), renewal);
+  assert.equal(again.page.status, 200);
+  assert.ok(again.page.body.includes("laptop (cli)"));
+  assert.equal((await f.confirm(again.user, again.token!)).status, 200);
+  assert.equal((await f.service.gate.admit(device)).allow, true);
 });
 
 test("an unfinished setup offers no sign-in and tells a visitor nothing about it", async () => {

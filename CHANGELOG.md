@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.3 (2026-12-30)
+
+- New setups use `/login` in the examples. Existing `/signin` setups keep working, and the setup
+  guide shows how to move them while keeping old renewal links usable.
+- The sign-in pages use Paseo's light and dark colors, with a plain background and a bordered card.
+  They still scroll only when the card needs more room.
+
 ## 0.1.2 (2026-12-30)
 
 - The sign-in pages scroll on a phone only when the card does not fit. Before, they could be moved
